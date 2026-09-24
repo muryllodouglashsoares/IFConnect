@@ -462,7 +462,8 @@ select.fi{cursor:pointer}
 /* Bookmarks */
 .bookmark-card{background:var(--su);border:1px solid var(--bd);border-radius:var(--ra);padding:12px;margin-bottom:10px;box-shadow:var(--sh);}
 
-@media(min-width:600px){.mc{padding-left:20px;padding-right:20px}.ug{grid-template-columns:repeat(3,1fr)}}
+@media(min-width:600px){.mc{padding-left:20px;padding-right:20px}}
+@media(min-width:768px){.ug{grid-template-columns:repeat(3,1fr)}}
 
 /* ══════════════════════════════════════════════════════════════
    HORÁRIOS
@@ -641,3 +642,199 @@ select.fi{cursor:pointer}
 /* ── Botão Seguir — estado ativo ── */
 .btn.btn-o.following{background:var(--g);color:#fff;border-color:var(--g);}
 .btn.btn-o.following:hover{background:var(--r);border-color:var(--r);}
+
+/* ══════════════════════════════════════════════════════════════
+   RESPONSIVIDADE MOBILE / TABLET
+   Estratégia: mobile-first refinado, sem alterar identidade visual.
+   Breakpoints usados: 360 / 400 / 600 / 768 / 900 / 1024 + landscape.
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── Base: nunca depender de scroll horizontal acidental ── */
+html{overflow-x:hidden}
+img,video{max-width:100%}
+.acard,.vcard,.modal{box-sizing:border-box}
+
+/* ── Ampliar área de toque sem alterar tamanho visual (hit-area invisível) ── */
+.nav-btn,.bn,.csnd,.rim,.carousel-nav,.carousel-thumb-rm,.cbk,.follow-btn,.emoji-opt{position:relative}
+.nav-btn::after,.csnd::after,.rim::after,.carousel-nav::after,.carousel-thumb-rm::after,.cbk::after{
+  content:'';position:absolute;inset:-3px;
+}
+
+@media(max-width:1023px){
+  /* ── Tablets em geral: um pouco mais de respiro, sem mudar desktop ── */
+  .mc{max-width:100%}
+}
+
+@media(max-width:899px){
+  .acard,.vcard{padding:26px 22px}
+}
+
+/* ══════════════════════════════════════════════════════════════
+   MOBILE (até 600px) — celulares pequenos, médios e grandes
+   ══════════════════════════════════════════════════════════════ */
+@media(max-width:600px){
+
+  /* — Safe areas (notch / home indicator) — */
+  .nav{padding-top:env(safe-area-inset-top,0px);height:calc(58px + env(safe-area-inset-top,0px))}
+  .bnav{padding-bottom:env(safe-area-inset-bottom,0px);height:calc(56px + env(safe-area-inset-bottom,0px))}
+  .modal-bg{padding-left:calc(14px + env(safe-area-inset-left,0px));padding-right:calc(14px + env(safe-area-inset-right,0px))}
+
+  /* — HEADER — */
+  .nav{padding-left:14px;padding-right:14px}
+  .nav-logo{font-size:17px}
+  .nav-r{gap:7px}
+  .nav-btn{width:38px;height:38px;flex-shrink:0}
+  .av{width:32px;height:32px;flex-shrink:0}
+
+  /* — BOTTOM NAV — */
+  .bnav::-webkit-scrollbar{display:none}
+  .bnav{scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .bn{min-width:58px;font-size:8.5px;padding:5px 2px}
+  .bn svg{width:19px;height:19px}
+  .bn-badge{top:2px;right:6px}
+
+  /* — CONTEÚDO PRINCIPAL — */
+  .mc{
+    padding:calc(58px + env(safe-area-inset-top,0px) + 10px) 14px
+            calc(56px + env(safe-area-inset-bottom,0px) + 18px);
+  }
+  #opw{bottom:calc(56px + env(safe-area-inset-bottom,0px))}
+
+  /* — FEED TABS / ABAS EM GERAL — */
+  .ftabs,.admin-tabs{-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .ftabs::-webkit-scrollbar,.admin-tabs::-webkit-scrollbar{display:none}
+  .ftab{padding:6px 12px;font-size:12.5px}
+  .period-filter{overflow-x:auto;-webkit-overflow-scrolling:touch}
+
+  /* — COMPOSER DE PUBLICAÇÃO — */
+  .cp{padding:12px}
+  .cp-top{gap:8px}
+  .pta{font-size:16px;padding:10px}
+  .cp-bot{gap:8px}
+  .tb{flex-shrink:0;padding:7px 12px}
+  .cp-bot .btn-s{flex-shrink:0;padding:8px 16px}
+
+  /* — IMAGENS / CARROSSEL — */
+  .ppi img{max-height:220px}
+  .post-carousel-track img{max-height:280px}
+  .carousel-nav{width:30px;height:30px}
+  .carousel-thumb-rm{width:24px;height:24px}
+  .og-card{flex-direction:row}
+  .og-card-img{width:64px;height:64px}
+
+  /* — POST CARD — */
+  .ph{padding:11px 13px 8px;gap:8px}
+  .pa{font-size:13.5px}
+  .pt{padding:0 13px 10px;overflow-wrap:anywhere;word-break:break-word}
+  .pt .mention,.pt .hashtag{overflow-wrap:anywhere}
+  .pac{gap:2px;padding:6px 8px}
+  .ab{padding:6px 9px;font-size:12.5px}
+  .cs{padding:10px 13px}
+  .cb{padding:7px 10px}
+  .ct{overflow-wrap:anywhere}
+  .cir{gap:6px}
+
+  /* — EXPLORAR — */
+  .sb{padding:8px 12px}
+  .sb input{font-size:16px}
+  .uc{padding:12px 8px}
+  .uca{width:44px;height:44px}
+
+  /* — PERFIL — */
+  .pcv{height:100px}
+  .pcv.has-banner{height:130px}
+  .pir{padding:0 14px 14px;gap:10px;margin-top:-24px}
+  .pba{width:58px;height:58px;font-size:20px;border-width:3px}
+  .pn{font-size:17px}
+  .pst{padding:10px 14px;gap:14px}
+
+  /* — CHAT — */
+  .cw{height:100dvh}
+  .cwh{padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top,0px))}
+  .cms{padding:12px}
+  .mb{max-width:82%;font-size:13.5px}
+  .cib{padding:8px 10px;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+  .ci2{font-size:16px;padding:9px 14px}
+  .cin{font-size:16px}
+  .csnd{width:38px;height:38px}
+  .chup{max-width:52vw}
+
+  /* — MODAIS — */
+  .modal-bg{padding:14px}
+  .modal{padding:18px;border-radius:16px;max-height:calc(100dvh - 28px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .modal-title{font-size:16px;margin-bottom:12px}
+
+  /* — LOGIN / CADASTRO — */
+  #auth{padding:14px}
+  .acard{padding:22px 18px;border-radius:16px}
+  .vcard{padding:22px 18px}
+
+  /* — FORMULÁRIOS: evita zoom automático do iOS (inputs < 16px) — */
+  .fi,select.fi,textarea.fi,.pta,.cin,.ci2,.sb input,
+  input[type=text],input[type=email],input[type=password],input[type=color],
+  textarea,select{font-size:16px}
+  .fi{padding:11px 13px}
+
+  /* — AVISOS / RESUMOS / HORÁRIOS / LABS — cards já fluidos, apenas respiro — */
+  .notice-card,.schedule-card,.lab-card-item,.bookmark-card,.admin-db-card,.mod-card{padding:12px}
+  .subject-grid{gap:8px}
+
+  /* — ADMINISTRAÇÃO — colunas horizontais viram pilha vertical — */
+  .admin-form-group{grid-template-columns:1fr;gap:8px}
+  .admin-form-group>button,.admin-form-group>.btn{width:100%}
+  .config-list-item{flex-wrap:wrap;gap:8px}
+  .cfg-item{flex-wrap:wrap}
+  .group-course-add{padding:10px}
+
+  /* — TIPOGRAFIA / ESPAÇAMENTO — */
+  .ptitle{font-size:18px;margin-bottom:12px}
+  .es{padding:28px 14px}
+}
+
+/* ══════════════════════════════════════════════════════════════
+   MOBILE PEQUENO (até 400px / 360px)
+   ══════════════════════════════════════════════════════════════ */
+@media(max-width:400px){
+  .nav-logo{font-size:15.5px}
+  .nav-r{gap:6px}
+  .nav-btn{width:36px;height:36px}
+  .bn{font-size:8px;min-width:50px}
+  .mc{padding-left:12px;padding-right:12px}
+  .cp{padding:10px}
+  .ug{gap:7px}
+  .chup{max-width:42vw}
+}
+@media(max-width:360px){
+  .ug{grid-template-columns:1fr}
+  .pn{font-size:16px}
+  .pba{width:52px;height:52px;font-size:18px}
+}
+
+/* ══════════════════════════════════════════════════════════════
+   TABLET (600px–1023px) — refinamentos além do grid de 3 colunas
+   ══════════════════════════════════════════════════════════════ */
+@media(min-width:601px) and (max-width:1023px){
+  .mc{padding-top:74px;padding-bottom:70px}
+  .modal{max-width:480px}
+}
+
+/* ══════════════════════════════════════════════════════════════
+   LANDSCAPE — celular/tablet na horizontal com pouca altura
+   ══════════════════════════════════════════════════════════════ */
+@media(orientation:landscape) and (max-height:500px){
+  .nav{height:calc(48px + env(safe-area-inset-top,0px))}
+  .bnav{height:calc(48px + env(safe-area-inset-bottom,0px))}
+  .bn{font-size:8px;padding:3px}
+  .bn svg{width:17px;height:17px}
+  .mc{padding-top:calc(48px + env(safe-area-inset-top,0px) + 8px);padding-bottom:calc(48px + env(safe-area-inset-bottom,0px) + 10px)}
+  .modal{max-height:calc(100dvh - 20px)}
+  .cw{height:100dvh}
+  .pcv{height:80px}
+  .pcv.has-banner{height:100px}
+}
+
+/* ── Estados ativos por toque (substitui dependência de :hover) ── */
+@media(hover:none){
+  .btn:active,.btn-o:active,.tb:active,.ftab:active,.ab:active,.bn:active,.nav-btn:active,
+  .uc:active,.chi:active,.gc-item:active,.notif-item:active,.admin-tab-btn:active{opacity:.75}
+}

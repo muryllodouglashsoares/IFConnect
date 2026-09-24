@@ -4814,3 +4814,19 @@ function showBanScreen(type, u, statusData) {
       + (statusData.reason ? `\n\nMotivo: ${statusData.reason}` : '');
   }
 }
+
+// ══════════════════════════════════════════════════════════════
+// MOBILE UX — mantém a aba/pill selecionada visível em barras
+// com scroll horizontal (.ftab, .admin-tab-btn, .period-btn).
+// Delegação de evento única: não altera nenhuma função de troca
+// de aba existente, apenas garante visibilidade após o clique.
+// ══════════════════════════════════════════════════════════════
+document.addEventListener('click', function (e) {
+  const t = e.target.closest('.ftab,.admin-tab-btn,.period-btn');
+  if (!t) return;
+  setTimeout(() => {
+    if (t.classList.contains('on')) {
+      t.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    }
+  }, 0);
+});

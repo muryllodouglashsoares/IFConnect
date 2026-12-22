@@ -112,6 +112,10 @@ Faça **uma vez** no seu projeto (nada disso é automático):
    # chave de conta de serviço: Console → Configurações → Contas de serviço → Gerar chave (NÃO versionar)
    export GOOGLE_APPLICATION_CREDENTIALS=/caminho/serviceAccount.json
    export FIREBASE_DATABASE_URL=https://SEU_PROJETO-default-rtdb.firebaseio.com
+   # Windows (cmd):        set GOOGLE_APPLICATION_CREDENTIALS=C:\\caminho\\serviceAccount.json
+   #                       set FIREBASE_DATABASE_URL=https://SEU_PROJETO-default-rtdb.firebaseio.com
+   # Windows (PowerShell): $env:GOOGLE_APPLICATION_CREDENTIALS="C:\\caminho\\serviceAccount.json"
+   #                       $env:FIREBASE_DATABASE_URL="https://SEU_PROJETO-default-rtdb.firebaseio.com"
    npm run migrate:dry         # só mostra o que faria
    npm run migrate:apply       # cria handles, userPrivate, userChats, userGroups
    # valide o app; depois (remove e-mails públicos legados, bloqueios antigos e rolesAuth, com backup):
@@ -140,7 +144,7 @@ Detalhes, cenários e como reproduzir: [docs/TESTING.md](./docs/TESTING.md).
 | Security Rules — **simulador** (`targaryen`) | 206 aprovados |
 | Serviços × Regras — **simulador** | 33 aprovados |
 | ESLint, sintaxe, artefatos gerados em sincronia | aprovados |
-| Security Rules/serviços no **Firebase Emulator** | **escritos, mas não executados no ambiente de desenvolvimento** (sem acesso para baixar o emulador): rode `npm run test:all:emulator` e o CI |
+| Security Rules/serviços no **Firebase Emulator** | O 1º run no CI revelou um erro de sintaxe de regex nas regras (`\s`), já corrigido. **Rode `npm run test:all:emulator` / o CI novamente**: outros erros que só o motor oficial acusa ainda podem aparecer |
 | Navegação manual em navegador real | **pendente** (ver checklist em TESTING.md) |
 
 ## Limitações conhecidas

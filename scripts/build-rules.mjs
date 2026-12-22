@@ -61,9 +61,14 @@ const BOOL = 'newData.isBoolean()';
 /** Chave segura: bloqueia aspas/HTML em IDs que o cliente injeta em onclick="...". */
 const KEY_OK = (v) => `${v}.matches(/^[A-Za-z0-9_-]{1,64}$/)`;
 /** URL https ou data:image, sem caracteres que quebram atributos HTML. */
-const URL_RE = '/^(https:\\/\\/|data:image\\/)[^"\'<>\\s]*$/';
+// ⚠ O dialeto de regex das Security Rules é RESTRITO: o Emulator real rejeitou `\s`
+// ("Illegal regular expression, 'whitespacechar' not found"). Para URLs usamos MÉTODOS DE STRING
+// (beginsWith/contains), que são garantidamente suportados — nada de regex aqui.
+const URL_SAFE = (v = 'newData.val()') =>
+  `(${v}.beginsWith('https://') || ${v}.beginsWith('data:image/'))` +
+  ` && !${v}.contains('"') && !${v}.contains("'") && !${v}.contains('<') && !${v}.contains('>') && !${v}.contains(' ')`;
 const URL_OR_EMPTY = (max) =>
-  `newData.isString() && newData.val().length <= ${max} && (newData.val() === '' || newData.val().matches(${URL_RE}))`;
+  `newData.isString() && newData.val().length <= ${max} && (newData.val() === '' || (${URL_SAFE()}))`;
 
 const OTHER_DENY = { '$other': { '.validate': false } };
 
@@ -742,7 +747,8 @@ const rules = {
 const json = JSON.stringify({ rules }, null, 2) + '\n';
 
 if (process.argv.includes('--check')) {
-  const current = existsSync(OUT) ? readFileSync(OUT, 'utf8') : '';
+  // Normaliza CRLF→LF: no Windows o Git (autocrlf) pode converter o arquivo sem mudar o conteúdo.
+  const current = existsSync(OUT) ? readFileSync(OUT, 'utf8').replace(/\r\n/g, '\n') : '';
   if (current !== json) {
     console.error('✗ database.rules.json está desatualizado. Rode: npm run rules:build');
     process.exit(1);

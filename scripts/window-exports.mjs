@@ -52,19 +52,24 @@ export function handlerCalls(html, appSrc) {
   return calls;
 }
 
+const toLF = (t) => t.replace(/\r\n/g, '\n');
+
 function build() {
-  const app = readFileSync(APP, 'utf8');
+  const raw = readFileSync(APP, 'utf8');
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n';   // preserva o fim de linha do arquivo (Windows/autocrlf)
+  const app = toLF(raw);
   const html = readFileSync(HTML, 'utf8');
   const fns = topLevelFunctions(app);
   const missing = [...handlerCalls(html, app)].filter((n) => !fns.includes(n));
   const block = `${START}\n// GERADO por scripts/window-exports.mjs — não edite à mão.\n` +
     `// Expõe as funções usadas por handlers inline (onclick="...") do HTML, já que app.js é ES Module.\n` +
     `Object.assign(window, {\n${fns.map((n) => `  ${n},`).join('\n')}\n});\n${END}\n`;
-  return { app, fns, missing, out: stripExportBlock(app) + '\n' + block };
+  const out = stripExportBlock(app) + '\n' + block;
+  return { app, fns, missing, out, outRaw: eol === '\n' ? out : out.replace(/\n/g, eol) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { app, out, missing, fns } = build();
+  const { app, out, outRaw, missing, fns } = build();
   if (missing.length) {
     console.error('✗ Handlers inline chamam funções inexistentes em app.js:', missing.join(', '));
     process.exit(1);
@@ -73,7 +78,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (out !== app) { console.error('✗ Bloco window-exports desatualizado. Rode: node scripts/window-exports.mjs'); process.exit(1); }
     console.log(`✓ window-exports em sincronia (${fns.length} funções)`);
   } else {
-    writeFileSync(APP, out);
+    writeFileSync(APP, outRaw);
     console.log(`✓ window-exports gerado (${fns.length} funções)`);
   }
 }

@@ -11,12 +11,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
-      - uses: actions/setup-java@v4          # o Firebase Emulator precisa de Java (>= 21)
+      - uses: actions/setup-java@v5          # o Firebase Emulator precisa de Java (>= 21)
         with: { distribution: temurin, java-version: 21 }
       - run: npm ci
       - name: Artefatos gerados, lint e sintaxe
         run: npm run rules:check && npm run exports:check && npm run lint && npm run check:syntax
       - name: Testes unitários + smoke do app
         run: npm run test:unit
+      - name: Cache do Firebase Emulator
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: Security Rules + serviços no Firebase Emulator (motor oficial)
         run: npm run test:rules:emulator && npm run test:services:emulator

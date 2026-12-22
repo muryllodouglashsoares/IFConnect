@@ -116,15 +116,15 @@
         },
         "photo": {
           ".write": "auth != null && auth.token.email_verified === true && auth.uid === $uid",
-          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "profileBg": {
           ".write": "auth != null && auth.token.email_verified === true && auth.uid === $uid",
-          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "profileBanner": {
           ".write": "auth != null && auth.token.email_verified === true && auth.uid === $uid",
-          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "bannerColor": {
           ".write": "auth != null && auth.token.email_verified === true && auth.uid === $uid",
@@ -230,7 +230,7 @@
           ".validate": "newData.val() === 'aluno' || newData.val() === 'professor' || newData.val() === 'admin'"
         },
         "authorPhoto": {
-          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "campus": {
           ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 120"
@@ -240,17 +240,17 @@
           ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 2000"
         },
         "image": {
-          ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "images": {
           "$i": {
-            ".validate": "$i.matches(/^[0-3]$/) && newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+            ".validate": "$i.matches(/^[0-3]$/) && newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
           },
           ".validate": "newData.hasChildren()"
         },
         "ogPreview": {
           "url": {
-            ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+            ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
           },
           "title": {
             ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 300"
@@ -259,7 +259,7 @@
             ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 600"
           },
           "img": {
-            ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+            ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
           },
           "$other": {
             ".validate": false
@@ -313,7 +313,7 @@
               ".validate": "newData.val() === 'aluno' || newData.val() === 'professor' || newData.val() === 'admin'"
             },
             "authorPhoto": {
-              ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+              ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
             },
             "campus": {
               ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 120"
@@ -363,7 +363,7 @@
           ".validate": "newData.val() === 'aluno' || newData.val() === 'professor' || newData.val() === 'admin'"
         },
         "authorPhoto": {
-          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "campus": {
           ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 120"
@@ -405,7 +405,7 @@
           ".validate": "newData.val() === 'aluno' || newData.val() === 'professor' || newData.val() === 'admin'"
         },
         "authorPhoto": {
-          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "campus": {
           ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 120"
@@ -417,7 +417,7 @@
           ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 5000"
         },
         "image": {
-          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "ts": {
           ".validate": "newData.isNumber()"
@@ -457,7 +457,7 @@
           ".validate": "newData.val() === 'aluno' || newData.val() === 'professor' || newData.val() === 'admin'"
         },
         "authorPhoto": {
-          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "campus": {
           ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 120"
@@ -466,16 +466,16 @@
           ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 2000"
         },
         "image": {
-          ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "images": {
           "$i": {
-            ".validate": "$i.matches(/^[0-3]$/) && newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+            ".validate": "$i.matches(/^[0-3]$/) && newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
           }
         },
         "ogPreview": {
           "url": {
-            ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+            ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
           },
           "title": {
             ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 300"
@@ -484,7 +484,7 @@
             ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 600"
           },
           "img": {
-            ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+            ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
           },
           "$other": {
             ".validate": false
@@ -716,7 +716,7 @@
         },
         "photo": {
           ".write": "auth != null && auth.token.email_verified === true && (data.parent().child('createdBy').val() === auth.uid || (auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'))",
-          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "members": {
           "$m": {
@@ -784,7 +784,7 @@
           ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 1000"
         },
         "imageUrl": {
-          ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "updatedAt": {
           ".validate": "newData.isNumber()"
@@ -810,7 +810,7 @@
             ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 60"
           },
           "userPhoto": {
-            ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+            ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
           },
           "userHandle": {
             ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 20"
@@ -846,7 +846,7 @@
             ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 60"
           },
           "userPhoto": {
-            ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+            ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
           },
           "userHandle": {
             ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 20"
@@ -891,7 +891,7 @@
             ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 60"
           },
           "userPhoto": {
-            ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+            ".validate": "newData.isString() && newData.val().length <= 1000000 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
           },
           "userHandle": {
             ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 20"
@@ -920,7 +920,7 @@
           ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 5000"
         },
         "imageUrl": {
-          ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || newData.val().matches(/^(https:\\/\\/|data:image\\/)[^\"'<>\\s]*$/))"
+          ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() === '' || ((newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/')) && !newData.val().contains('\"') && !newData.val().contains(\"'\") && !newData.val().contains('<') && !newData.val().contains('>') && !newData.val().contains(' ')))"
         },
         "updatedAt": {
           ".validate": "newData.isNumber()"

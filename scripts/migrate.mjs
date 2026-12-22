@@ -90,6 +90,17 @@ async function main() {
 
   const admin = (await import('firebase-admin')).default;
   const emulator = !!process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+  if (!emulator && (!process.env.FIREBASE_DATABASE_URL || !process.env.GOOGLE_APPLICATION_CREDENTIALS) && restoreIdx === -1 || (!emulator && restoreIdx !== -1 && !process.env.FIREBASE_DATABASE_URL)) {
+    console.error(`✗ Faltam variáveis de ambiente. Nada foi lido nem gravado.
+
+  FIREBASE_DATABASE_URL            = https://SEU_PROJETO-default-rtdb.firebaseio.com
+  GOOGLE_APPLICATION_CREDENTIALS   = caminho do JSON da conta de serviço (NÃO versionar)
+
+Windows (cmd):         set FIREBASE_DATABASE_URL=https://...  &  set GOOGLE_APPLICATION_CREDENTIALS=C:\\caminho\\chave.json
+Windows (PowerShell):  $env:FIREBASE_DATABASE_URL="https://..." ; $env:GOOGLE_APPLICATION_CREDENTIALS="C:\\caminho\\chave.json"
+Linux/macOS:           export FIREBASE_DATABASE_URL=https://... GOOGLE_APPLICATION_CREDENTIALS=/caminho/chave.json`);
+    process.exit(2);
+  }
   admin.initializeApp(emulator
     ? { projectId: 'demo-ifconnect', databaseURL: `http://${process.env.FIREBASE_DATABASE_EMULATOR_HOST}?ns=demo-ifconnect` }
     : { credential: admin.credential.applicationDefault(), databaseURL: process.env.FIREBASE_DATABASE_URL });

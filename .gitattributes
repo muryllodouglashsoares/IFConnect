@@ -1,0 +1,5 @@
+# Fim de linha consistente (evita falsos "arquivo desatualizado" no Windows)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.zip binary

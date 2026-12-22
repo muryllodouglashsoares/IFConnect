@@ -8,10 +8,10 @@
     "rules:build": "node scripts/build-rules.mjs",
     "rules:check": "node scripts/build-rules.mjs --check",
     "test:rules": "node --test tests/rules/*.test.mjs",
-    "test:rules:emulator": "firebase emulators:exec --only database --project demo-ifconnect 'RULES_ENGINE=emulator node --test tests/rules/*.test.mjs'",
-    "test:rules:sim": "RULES_ENGINE=simulator node --test tests/rules/*.test.mjs",
+    "test:rules:emulator": "firebase emulators:exec --only database --project demo-ifconnect \"node --test tests/rules/*.test.mjs\"",
+    "test:rules:sim": "node --test tests/rules/*.test.mjs",
     "test:unit": "node --test tests/unit/*.test.mjs",
-    "test:services:emulator": "firebase emulators:exec --only database --project demo-ifconnect 'RULES_ENGINE=emulator node --test tests/services/*.test.mjs'",
+    "test:services:emulator": "firebase emulators:exec --only database --project demo-ifconnect \"node --test tests/services/*.test.mjs\"",
     "test": "npm run rules:check && npm run exports:check && npm run lint && npm run check:syntax && npm run test:unit && npm run test:rules:sim && npm run test:services:sim",
     "test:all:emulator": "npm run rules:check && npm run test:unit && npm run test:rules:emulator && npm run test:services:emulator",
     "check:syntax": "node scripts/check-syntax.mjs",
@@ -20,7 +20,7 @@
     "migrate:apply": "node scripts/migrate.mjs --apply",
     "lint": "eslint src scripts tests",
     "exports:check": "node scripts/window-exports.mjs --check",
-    "test:services:sim": "RULES_ENGINE=simulator node --test tests/services/*.test.mjs"
+    "test:services:sim": "node --test tests/services/*.test.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",

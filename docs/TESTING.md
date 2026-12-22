@@ -10,6 +10,7 @@
 Uma única suíte de regras roda em **dois motores** (`tests/rules/harness.mjs`):
 - `RULES_ENGINE=emulator` — Firebase Emulator Suite + `@firebase/rules-unit-testing`. **É o motor que vale como evidência.**
 - `RULES_ENGINE=simulator` — `targaryen`, simulador offline em Node (outra implementação das regras). Útil sem Java; **não substitui** o Emulator.
+  Exemplo real da diferença: o simulador aceitava um regex com `\s`, mas o Emulator oficial o rejeitou (`Illegal regular expression, 'whitespacechar' not found`) — corrigido; por isso o CI roda no Emulator e as URLs agora são validadas com `beginsWith/contains`, sem regex.
 
 ## Pré‑requisitos
 Node ≥ 20 e `npm ci`. Para o Emulator: **Java ≥ 21** (firebase-tools 14). O emulador baixa seu `.jar` na primeira execução (precisa de internet).
@@ -30,6 +31,10 @@ Para depurar manualmente: `npx firebase emulators:start --only database --projec
 
 ## Perfis de teste
 `anon` (sem login), `anonSession` (sessão anônima do Auth, sem e‑mail), `unverified`, `alunoA`, `alunoB`, `prof`, `admin`, `adminOff` (ex‑admin rebaixado) — ver `tests/rules/harness.mjs` (`baseSeed` define o estado inicial).
+
+> **Windows:** os scripts `npm run ...` funcionam em cmd/PowerShell. Os comandos soltos com `VAR=valor node ...` desta página são para Linux/macOS;
+> no PowerShell use `$env:VAR="valor"; node ...` (no cmd, `set VAR=valor && node ...`). O motor é escolhido sozinho: dentro de `firebase emulators:exec` usa o Emulator; fora, o simulador.
+> Se `rules:check`/`exports:check` acusarem "desatualizado" logo após clonar, é fim de linha (CRLF) — já tratado; `.gitattributes` fixa LF.
 
 ## Cenários cobertos (resumo)
 - `01-roles`: aluno→admin/professor negados (inclusive código errado, código de professor ≠ admin, recriar perfil como admin, apagar o campo `role`); admin promove; professor com código; admin desativado perde o poder; códigos ilegíveis.

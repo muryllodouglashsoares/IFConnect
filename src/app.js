@@ -1,20 +1,22 @@
 // ══════════════════════════════════════════════════════════════
-// CONFIG FIREBASE
+// IFConnect — ponto de entrada (ES Module)
+// Configuração do Firebase: src/config/firebase.js
+// Acesso ao banco (compatível com as Security Rules): src/services/*.js
+// Limites/validação compartilhados com as regras: src/shared/limits.js
 // ══════════════════════════════════════════════════════════════
-// ──────────────────────────────────────────────────────────────
-// 🔐 CONFIGURAÇÃO DO FIREBASE
-// Substitua os valores abaixo pelas suas credenciais do Firebase.
-// Acesse: https://console.firebase.google.com → Configurações do Projeto → Seus apps
-// ──────────────────────────────────────────────────────────────
-const FIREBASE_CONFIG = {
-  apiKey:            "SUA_API_KEY",
-  authDomain:        "SEU_PROJECT_ID.firebaseapp.com",
-  databaseURL:       "https://SEU_PROJECT_ID-default-rtdb.firebaseio.com",
-  projectId:         "SEU_PROJECT_ID",
-  storageBucket:     "SEU_PROJECT_ID.firebasestorage.app",
-  messagingSenderId: "SEU_MESSAGING_SENDER_ID",
-  appId:             "SEU_APP_ID"
-};
+import { FIREBASE_CONFIG, APP_CHECK_SITE_KEY, FIREBASE_SDK_VERSION } from './config/firebase.js';
+import { LIMITS } from './shared/limits.js';
+import { escH, escJs, safeUrl } from './utils/html.js';
+import { newId, normalizeHandle } from './utils/ids.js';
+import { friendlyError, isPermissionDenied } from './utils/errors.js';
+import { createCooldown, ValidationError } from './utils/validation.js';
+import * as UserSvc from './services/user.service.js';
+import * as PostSvc from './services/post.service.js';
+import * as ChatSvc from './services/chat.service.js';
+import * as NotifSvc from './services/notification.service.js';
+import * as ModSvc from './services/moderation.service.js';
+import * as BadgeSvc from './services/badge.service.js';
+import * as AdminSvc from './services/admin.service.js';
 
 // ══════════════════════════════════════════════════════════════
 // DEFAULT CONFIG VALUES
@@ -192,44 +194,24 @@ async function dbGet(path) {
 }
 
 // ══════════════════════════════════════════════════════════════
-// SECURITY: PASSWORD HASHING
-// ══════════════════════════════════════════════════════════════
-async function hashPassword(pwd) {
-  const enc = new TextEncoder();
-  const buf = await crypto.subtle.digest('SHA-256', enc.encode(pwd));
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
-}
-
-// ══════════════════════════════════════════════════════════════
 // FIREBASE INIT
 // ══════════════════════════════════════════════════════════════
 function loadScript(src){ return new Promise(r=>{ const s=document.createElement('script'); s.src=src; s.onload=r; document.head.appendChild(s); }); }
 
 async function initFB(){
-  await loadScript('https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js');
-  await loadScript('https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js');
-  await loadScript('https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js');
+  const base = 'https://www.gstatic.com/firebasejs/' + FIREBASE_SDK_VERSION + '/';
+  await loadScript(base + 'firebase-app-compat.js');
+  await loadScript(base + 'firebase-database-compat.js');
+  await loadScript(base + 'firebase-auth-compat.js');
   firebase.initializeApp(FIREBASE_CONFIG);
+  if (APP_CHECK_SITE_KEY) {   // App Check (reCAPTCHA v3) — opcional, ver docs/SECURITY.md
+    await loadScript(base + 'firebase-app-check-compat.js');
+    firebase.appCheck().activate(APP_CHECK_SITE_KEY, true);
+  }
   DB   = firebase.database();
   AUTH = firebase.auth();
   AUTH.languageCode = 'pt-BR';
   await loadConfig();
-}
-
-async function ensureRolesAuth(){
-  if(!CU || CU.role !== 'admin') return;
-  try {
-    const snap = await dbGet('rolesAuth');
-    if(!snap.val()){
-      // 🔐 Defina aqui as senhas iniciais de professor e admin.
-      // Estas senhas serão gravadas (com hash) no Firebase na primeira execução como admin.
-      // Após subir, troque-as diretamente no Firebase Console em: rolesAuth → p / a
-      const ph = await hashPassword('SENHA_INICIAL_PROFESSOR');
-      const ah = await hashPassword('SENHA_INICIAL_ADMIN');
-      await DB.ref('rolesAuth').set({ p: ph, a: ah });
-      toast('⚠️ Códigos de cargo inicializados com senhas padrão. Troque-os no Firebase Console!');
-    }
-  } catch(e) { console.error('ensureRolesAuth error:', e.message); }
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -245,12 +227,7 @@ async function loadConfig(){
       if(cfg.campuses     && cfg.campuses.length)      CONFIG.campuses     = cfg.campuses;
       if(cfg.courses      && cfg.courses.length)       CONFIG.courses      = cfg.courses;
       if(cfg.badges       && cfg.badges.length)        CONFIG.badges       = cfg.badges;
-    } else if(AUTH.currentUser) {
-      await DB.ref('config').set({
-        subjects: DEFAULT_SUBJECTS, blockedWords: DEFAULT_BLOCKED_WORDS,
-        campuses: DEFAULT_CAMPUSES, courses: DEFAULT_COURSES, badges: DEFAULT_BADGES,
-      });
-    }
+    }   // sem config no banco: usa os padrões locais (só um admin pode gravar em /config)
   } catch(e){ console.warn('loadConfig: usando defaults locais.', e.message); }
   populateCampusSelects();
   populateCourseSelects();
@@ -339,23 +316,9 @@ function showResetPwd(){
 function onRoleChange(){
   const role = document.getElementById('rrole').value;
   const box  = document.getElementById('role-code-box');
-  box.style.display = (role==='professor'||role==='admin') ? 'block' : 'none';
-  document.getElementById('role-code-label').textContent = role==='professor'?'🔐 Código de Professor':'🔐 Código de Admin';
+  box.style.display = (role==='professor') ? 'block' : 'none';
+  document.getElementById('role-code-label').textContent = '🔐 Código de Professor';
   document.getElementById('rrcode').value = '';
-}
-
-async function validateRoleCode(input, role) {
-  if (!input || !role) return false;
-  const keyMap = { professor: 'p', admin: 'a' };
-  const firebaseKey = keyMap[role];
-  if (!firebaseKey) return false;
-  const hashedInput = await hashPassword(input);
-  try {
-    const snap = await dbGet(`rolesAuth/${firebaseKey}`);
-    const officialHash = snap.val();
-    if (!officialHash) return false;
-    return hashedInput === officialHash;
-  } catch (e) { console.error('Erro ao validar código:', e); return false; }
 }
 
 // ── Verificação de email institucional ──────────────────────
@@ -370,55 +333,24 @@ function isInstitutionalEmail(email) {
 }
 
 // ── Handle check ─────────────────────────────────────────────
-let _handleAnon = null;
+// A unicidade agora é garantida pelo índice handles/{h} (regra: só cria se não existir).
+// Leitura pontual e pública → não precisa mais de login anônimo.
+async function _handleStatus(h, el){
+  try{
+    const free = await UserSvc.isHandleAvailable(DB, h);
+    if(!free){ el.textContent='❌ @'+h+' já em uso';    el.className='handle-check handle-err'; }
+    else     { el.textContent='✅ @'+h+' disponível'; el.className='handle-check handle-ok';  }
+  }catch(e){ el.textContent=''; }
+}
 
 function checkHandle(){
   clearTimeout(handleTimeout);
-  const h = document.getElementById('rh').value.trim().toLowerCase().replace(/[^a-z0-9_]/g,'');
+  const h = normalizeHandle(document.getElementById('rh').value);
   document.getElementById('rh').value = h;
   const el = document.getElementById('hcheck');
-  if(!h){ el.textContent=''; return; }
-
-  if(AUTH && AUTH.currentUser && !AUTH.currentUser.isAnonymous){
-    el.textContent='⏳ Verificando...'; el.className='handle-check';
-    handleTimeout = setTimeout(async()=>{
-      try{
-        const snap = await DB.ref('users').orderByChild('handle').equalTo(h).once('value');
-        if(snap.val()){ el.textContent='❌ @'+h+' já em uso';    el.className='handle-check handle-err'; }
-        else           { el.textContent='✅ @'+h+' disponível'; el.className='handle-check handle-ok';  }
-      }catch(e){ el.textContent=''; }
-    }, 600);
-    return;
-  }
-
-  if(h.length < 3){ el.textContent=''; return; }
+  if(!h || h.length < LIMITS.handleMin){ el.textContent=''; return; }
   el.textContent='⏳ Verificando...'; el.className='handle-check';
-  handleTimeout = setTimeout(()=> _checkHandleAnon(h, el), 700);
-}
-
-async function _checkHandleAnon(handle, displayEl){
-  // Cancela qualquer anônimo anterior
-  if(_handleAnon){
-    const prev = _handleAnon; _handleAnon = null;
-    try{ await prev.delete(); }catch(_){} 
-  }
-  let anonRef = null;
-  try{
-    const cred = await AUTH.signInAnonymously();
-    anonRef = cred.user;
-    _handleAnon = anonRef;
-    const snap = await DB.ref('users').orderByChild('handle').equalTo(handle).once('value');
-    if(snap.val()){ displayEl.textContent='❌ @'+handle+' já em uso';    displayEl.className='handle-check handle-err'; }
-    else           { displayEl.textContent='✅ @'+handle+' disponível'; displayEl.className='handle-check handle-ok';  }
-  }catch(e){ displayEl.textContent=''; }
-  finally{
-    // Sempre deleta o anônimo, independente de erro
-    const toDelete = anonRef;
-    _handleAnon = null;
-    if(toDelete){
-      try{ await toDelete.delete(); }catch(_){}
-    }
-  }
+  handleTimeout = setTimeout(()=> _handleStatus(h, el), 600);
 }
 
 // ── E-mail check ─────────────────────────────────────────────
@@ -437,45 +369,34 @@ function checkEmail(){
   if(!email || !email.includes('@') || !email.includes('.')){ el.textContent=''; return; }
   el.textContent='⏳ Verificando...'; el.className='handle-check';
   emailCheckTimeout = setTimeout(async()=>{
-    try{
-      // Consulta direta ao nó de usuários — evita false-positive do fetchSignInMethods
-      const snap = await DB.ref('users').orderByChild('email').equalTo(email).once('value');
-      if(snap.val()){
+    try {
+      const methods = await AUTH.fetchSignInMethodsForEmail(email);
+      if(methods && methods.length > 0){
         el.textContent='❌ E-mail já cadastrado.';
         el.className='handle-check handle-err';
       } else {
         el.textContent='✅ E-mail disponível';
         el.className='handle-check handle-ok';
       }
-    }catch(e){
-      // Se não tiver permissão para consultar, tenta via Auth
-      try {
-        const methods = await AUTH.fetchSignInMethodsForEmail(email);
-        if(methods && methods.length > 0){
-          el.textContent='❌ E-mail já cadastrado.';
-          el.className='handle-check handle-err';
-        } else {
-          el.textContent='✅ E-mail disponível';
-          el.className='handle-check handle-ok';
-        }
-      } catch(e2) {
-        if(e2.code==='auth/invalid-email'){
-          el.textContent='❌ E-mail inválido.';
-          el.className='handle-check handle-err';
-        } else { el.textContent=''; }
-      }
+    } catch(e2) {
+      if(e2.code==='auth/invalid-email'){
+        el.textContent='❌ E-mail inválido.';
+        el.className='handle-check handle-err';
+      } else { el.textContent=''; }
     }
   }, 700);
 }
 
 async function checkHandleEdit(){
-  const h = document.getElementById('ep-handle').value.trim().toLowerCase().replace(/[^a-z0-9_]/g,'');
+  const h = normalizeHandle(document.getElementById('ep-handle').value);
   document.getElementById('ep-handle').value = h;
   const el = document.getElementById('hcheck-edit');
   if(!h||h===CU.handle){el.textContent='';return;}
-  const snap = await DB.ref('users').orderByChild('handle').equalTo(h).once('value');
-  if(snap.val()){el.textContent='❌ Já em uso';el.className='handle-check handle-err';}
-  else{el.textContent='✅ Disponível';el.className='handle-check handle-ok';}
+  try{
+    const free = await UserSvc.isHandleAvailable(DB, h);
+    if(!free){el.textContent='❌ Já em uso';el.className='handle-check handle-err';}
+    else{el.textContent='✅ Disponível';el.className='handle-check handle-ok';}
+  }catch(_){ el.textContent=''; }
 }
 
 async function doLogin(){
@@ -487,53 +408,41 @@ async function doLogin(){
     let email = login;
 
     if(login.startsWith('@') || !login.includes('@')){
-      const handle = login.replace(/^@/,'');
-      let anonUser = null;
-      let foundEmail = '';
-      try {
-        const anonCred = await AUTH.signInAnonymously();
-        anonUser = anonCred.user;
-        const snap = await DB.ref('users').orderByChild('handle').equalTo(handle).once('value');
-        if(snap.val()) foundEmail = Object.values(snap.val())[0].email;
-      } finally {
-        // Deleta (não apenas desloga) o anônimo para não poluir o Auth
-        if(anonUser){ try{ await anonUser.delete(); }catch(_){ try{ await AUTH.signOut(); }catch(_){} } }
-      }
-      if(!foundEmail){ sh('lerr'); return; }
-      email = foundEmail;
+      // login por @usuário: leitura pontual do índice handles/{h} (sem listagem, sem sessão anônima)
+      const handle = normalizeHandle(login.replace(/^@/,''));
+      const found = handle ? await UserSvc.lookupEmailByHandle(DB, handle) : null;
+      if(!found){ sh('lerr'); return; }
+      email = found;
     }
 
     const cred = await AUTH.signInWithEmailAndPassword(email, pass);
 
     if(!cred.user.emailVerified){
-      const snap = await dbGet('users/'+cred.user.uid);
-      if(snap.val()){ showVerifyScreen(snap.val()); }
-      else { toast('Verifique seu email antes de entrar. Cheque também a pasta spam.'); await AUTH.signOut(); }
+      // Sem e-mail verificado as regras NÃO permitem ler o banco: usa o cadastro pendente local.
+      showVerifyScreen(_loadPendingReg() || { email: cred.user.email });
       return;
     }
 
+    await cred.user.getIdToken(true);   // garante a claim email_verified no token usado pelas regras
     const snap = await dbGet('users/'+cred.user.uid);
     if(!snap.val()){ sh('lerr'); return; }
+    const u = snap.val();
 
-    await DB.ref('users/'+cred.user.uid+'/emailVerified').set(true);
-    startApp(snap.val());
+    if(!u.emailVerified) await DB.ref('users/'+cred.user.uid+'/emailVerified').set(true);
+    startApp(u);
 
   }catch(e){
     if(e.code && e.code.startsWith('auth/')){ sh('lerr'); }
-    else { toast('Erro de conexão: '+e.message); }
+    else { toast('Erro de conexão: '+(e.message||'')); }
   }
 }
 
 async function doReg(){
   clearTimeout(handleTimeout);
   clearTimeout(emailCheckTimeout);
-  if(_handleAnon){
-    const prev = _handleAnon; _handleAnon = null;
-    try{ await prev.delete(); }catch(_){}
-  }
 
   const name   = gv('rn').trim();
-  const handle = gv('rh').trim().toLowerCase().replace(/[^a-z0-9_]/g,'');
+  const handle = normalizeHandle(gv('rh'));
   const email  = gv('re').trim().toLowerCase();
   const campus = gv('rcampus');
   const course = gv('rc');
@@ -545,11 +454,14 @@ async function doReg(){
   if(!name||!handle||!email||!campus||!pass||pass.length<6){
     err.textContent='Preencha todos os campos obrigatórios (senha mín. 6 chars).';sh('rerr');return;
   }
-  if((role==='professor'||role==='admin')&&!code){
+  if(name.length > LIMITS.name){ err.textContent='Nome muito longo (máx. '+LIMITS.name+').';sh('rerr');return; }
+  if(handle.length < LIMITS.handleMin){ err.textContent='O @usuário precisa de ao menos '+LIMITS.handleMin+' caracteres.';sh('rerr');return; }
+  if(role==='professor' && !code){
     err.textContent='Insira o código de autorização para este cargo.';sh('rerr');return;
   }
 
-  // Validação de domínio permitido (configurado pelo admin)
+  // Validação de domínio permitido (configurado pelo admin). Controle de UX: a verificação de
+  // e-mail é que é imposta pelas regras (docs/SECURITY.md §5).
   await loadAllowedDomains();
   const domainOk = await isEmailDomainAllowed(email);
   if (!domainOk && _allowedDomains.length) {
@@ -569,35 +481,13 @@ async function doReg(){
     if(!continuar) return;
   }
 
-  // Pré-checagem via anon sign-in
-  let preCheckOk = false;
-  let anonRegUser = null;
+  // Pré-checagem do @ (leitura pública pontual). A reserva definitiva ocorre ao criar o perfil.
   try{
-    const anonCred = await AUTH.signInAnonymously();
-    anonRegUser = anonCred.user;
-    try{
-      const hs = await DB.ref('users').orderByChild('handle').equalTo(handle).once('value');
-      if(hs.val()){
-        err.textContent='❌ @'+handle+' já está em uso. Escolha outro nome de usuário.';
-        sh('rerr'); return;
-      }
-      if(role==='professor'||role==='admin'){
-        const valid = await validateRoleCode(code, role);
-        if(!valid){ err.textContent='Código de autorização incorreto.'; sh('rerr'); return; }
-      }
-      preCheckOk = true;
-    }finally{
-      // Sempre deleta o anônimo — nunca apenas signOut
-      try{ await anonRegUser.delete(); }catch(_){ try{ await AUTH.signOut(); }catch(_){} }
-      anonRegUser = null;
-    }
-  }catch(e){
-    if(anonRegUser){ try{ await anonRegUser.delete(); }catch(_){ try{ await AUTH.signOut(); }catch(_){} } }
-    if(!preCheckOk){
-      err.textContent='Erro na verificação: ' + (e.message || 'Tente novamente.');
+    if(!(await UserSvc.isHandleAvailable(DB, handle))){
+      err.textContent='❌ @'+handle+' já está em uso. Escolha outro nome de usuário.';
       sh('rerr'); return;
     }
-  }
+  }catch(e){ err.textContent='Erro na verificação: ' + (e.message || 'Tente novamente.'); sh('rerr'); return; }
 
   let cred = null;
   try{
@@ -613,12 +503,9 @@ async function doReg(){
   const uid = cred.user.uid;
   try{
     await cred.user.sendEmailVerification();
-    const u = {
-      uid, name, handle, email, course, campus, role,
-      bio:'', photo:'', profileBg:'', bannerColor: colorFromRole(role),
-      created: Date.now(), emailVerified: false,
-      memberNumber: Date.now(), postCount:0, msgCount:0, commentCount:0
-    };
+    // Cadastro pendente (sem o código de cargo em disco: fica só na memória desta aba).
+    const u = { uid, name, handle, email, course, campus, role: (role==='professor'?'professor':'aluno') };
+    pendingRoleCode = (role==='professor') ? code : '';
     hi('rerr');
     showVerifyScreen(u);
   }catch(e){
@@ -628,7 +515,21 @@ async function doReg(){
   }
 }
 
-function colorFromRole(role){ return role==='admin'?'#C8102E':role==='professor'?'#F59E0B':'#00A859'; }
+let pendingRoleCode = '';
+
+/** Cria o perfil após o e-mail verificado. Cargo "professor" é validado pelas REGRAS (servidor). */
+async function _createProfileFromPending(user, pending){
+  const { user: u, roleDowngraded } = await UserSvc.registerProfile(DB, {
+    uid: user.uid, email: user.email, name: pending.name, handle: pending.handle,
+    campus: pending.campus, course: pending.course || '', role: pending.role || 'aluno',
+    roleCode: pendingRoleCode,
+  });
+  pendingRoleCode = '';
+  if(roleDowngraded) setTimeout(()=>toast('⚠️ Código de professor incorreto: conta criada como Aluno. Você pode tentar de novo em Perfil → Alterar cargo.'), 800);
+  return u;
+}
+
+const colorFromRole = UserSvc.colorFromRole;
 
 // ── Persistência do registro ──────────────────────────────────
 const PENDING_REG_KEY = 'ifc_pending_reg';
@@ -655,21 +556,27 @@ async function doVerify(){
   }
   await user.reload();
   if(user.emailVerified){
+    await user.getIdToken(true);   // claim email_verified atualizada → as regras passam a aceitar a sessão
     const existing = await dbGet('users/'+user.uid);
     if(existing.val()){
-      await DB.ref('users/'+user.uid+'/emailVerified').set(true);
+      if(!existing.val().emailVerified) await DB.ref('users/'+user.uid+'/emailVerified').set(true);
       _clearPendingReg();
       document.getElementById('verify-screen').style.display = 'none';
       startApp(existing.val());
     } else {
       if(!pendingRegData) pendingRegData = _loadPendingReg();
-      if(pendingRegData){
-        const u = { ...pendingRegData, emailVerified: true };
-        await DB.ref('users/'+user.uid).set(u);
-        pendingRegData = null;
-        _clearPendingReg();
-        document.getElementById('verify-screen').style.display = 'none';
-        startApp(u);
+      if(pendingRegData && pendingRegData.handle){
+        try{
+          const u = await _createProfileFromPending(user, pendingRegData);
+          pendingRegData = null;
+          _clearPendingReg();
+          document.getElementById('verify-screen').style.display = 'none';
+          startApp(u);
+        }catch(e){
+          const verr = document.getElementById('verr');
+          verr.textContent = e.name==='HandleTakenError' ? e.message+' Volte e escolha outro @usuário.' : friendlyError(e,'Erro ao criar o perfil.');
+          verr.style.display = 'block';
+        }
       } else {
         toast('Sessão expirada. Se sua conta foi criada, faça login.');
         await AUTH.signOut();
@@ -793,30 +700,24 @@ function _openGoogleProfileModal() {
 
 function checkHandleGoogle() {
   clearTimeout(_gHandleTimeout);
-  const h  = document.getElementById('g-handle').value.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+  const h  = normalizeHandle(document.getElementById('g-handle').value);
   document.getElementById('g-handle').value = h;
   const el = document.getElementById('g-hcheck');
-  if (!h || h.length < 3) { el.textContent = ''; return; }
+  if (!h || h.length < LIMITS.handleMin) { el.textContent = ''; return; }
   el.textContent = '⏳ Verificando...'; el.className = 'handle-check';
-  _gHandleTimeout = setTimeout(async () => {
-    try {
-      const snap = await DB.ref('users').orderByChild('handle').equalTo(h).once('value');
-      if (snap.val()) { el.textContent = '❌ @' + h + ' já em uso';    el.className = 'handle-check handle-err'; }
-      else            { el.textContent = '✅ @' + h + ' disponível'; el.className = 'handle-check handle-ok'; }
-    } catch (_) { el.textContent = ''; }
-  }, 600);
+  _gHandleTimeout = setTimeout(() => _handleStatus(h, el), 600);
 }
 
 function onGoogleRoleChange() {
   const role = document.getElementById('g-role').value;
   const box  = document.getElementById('g-role-code-box');
-  box.style.display = (role === 'professor' || role === 'admin') ? 'block' : 'none';
-  document.getElementById('g-role-code-label').textContent = role === 'professor' ? '🔐 Código de Professor' : '🔐 Código de Admin';
+  box.style.display = (role === 'professor') ? 'block' : 'none';
+  document.getElementById('g-role-code-label').textContent = '🔐 Código de Professor';
   document.getElementById('g-rcode').value = '';
 }
 
 async function saveGoogleProfile() {
-  const handle = (document.getElementById('g-handle').value || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+  const handle = normalizeHandle(document.getElementById('g-handle').value || '');
   const campus = document.getElementById('g-campus').value;
   const course = document.getElementById('g-course').value || '';
   const role   = document.getElementById('g-role').value;
@@ -824,75 +725,55 @@ async function saveGoogleProfile() {
   const errEl  = document.getElementById('g-err');
   const showErr = msg => { errEl.textContent = msg; errEl.style.display = 'block'; };
 
-  if (!handle || handle.length < 3)  { showErr('Escolha um @usuário com pelo menos 3 caracteres.'); return; }
+  if (!handle || handle.length < LIMITS.handleMin)  { showErr('Escolha um @usuário com pelo menos '+LIMITS.handleMin+' caracteres.'); return; }
   if (!campus)                        { showErr('Selecione seu campus.'); return; }
-  if ((role === 'professor' || role === 'admin') && !code) { showErr('Insira o código de autorização para este cargo.'); return; }
-
-  if (role === 'professor' || role === 'admin') {
-    const valid = await validateRoleCode(code, role);
-    if (!valid) { showErr('Código de autorização incorreto.'); return; }
-  }
-
-  const hSnap = await DB.ref('users').orderByChild('handle').equalTo(handle).once('value');
-  if (hSnap.val()) { showErr('❌ @' + handle + ' já está em uso. Escolha outro.'); return; }
-
+  if (role === 'professor' && !code)  { showErr('Insira o código de autorização para este cargo.'); return; }
   if (!_googlePendingUser) { toast('Sessão expirada. Tente novamente.'); return; }
 
-  const u = {
-    uid: _googlePendingUser.uid, name: _googlePendingUser.name,
-    handle, email: _googlePendingUser.email, photo: _googlePendingUser.photo,
-    profileBg: '', bannerColor: colorFromRole(role),
-    campus, course, role, bio: '', created: Date.now(),
-    emailVerified: true, memberNumber: Date.now(),
-    postCount: 0, msgCount: 0, commentCount: 0,
-  };
-
   try {
-    await DB.ref('users/' + u.uid).set(u);
+    const { user: u, roleDowngraded } = await UserSvc.registerProfile(DB, {
+      uid: _googlePendingUser.uid, email: _googlePendingUser.email,
+      name: (_googlePendingUser.name || 'Usuário').slice(0, LIMITS.name), handle, campus, course,
+      role: role === 'professor' ? 'professor' : 'aluno', roleCode: code, photo: safeUrl(_googlePendingUser.photo),
+    });
     document.getElementById('google-profile-modal').style.display = 'none';
     _googlePendingUser = null;
+    if (roleDowngraded) toast('⚠️ Código de professor incorreto: conta criada como Aluno.');
     startApp(u);
-  } catch (e) { showErr('Erro ao salvar perfil: ' + e.message); }
+  } catch (e) { showErr(e.name === 'HandleTakenError' ? '❌ ' + e.message + ' Escolha outro.' : 'Erro ao salvar perfil: ' + friendlyError(e, e.message)); }
 }
 
 function checkSession(){
   return new Promise(resolve => {
     const unsubscribe = AUTH.onAuthStateChanged(async (user) => {
       unsubscribe();
-      if(user){
-        try{
-          const snap = await dbGet('users/'+user.uid);
-          if(snap.val()){
-            const u = snap.val();
-            if(!user.emailVerified){
-              pendingRegData = u; _savePendingReg(u);
-              document.getElementById('splash').style.display = 'none';
-              showVerifyScreen(u); resolve(true);
-            } else {
-              _clearPendingReg();
-              await startApp(u); resolve(true);
-            }
-          } else {
-            if(!pendingRegData) pendingRegData = _loadPendingReg();
-            if(!user.emailVerified){
-              document.getElementById('splash').style.display = 'none';
-              if(!pendingRegData){
-                toast('Sessão de cadastro expirada. Por favor, crie sua conta novamente.');
-                await AUTH.signOut(); resolve(false);
-              } else { showVerifyScreen(pendingRegData); resolve(true); }
-            } else {
-              document.getElementById('splash').style.display = 'none';
-              if(pendingRegData){ showVerifyScreen(pendingRegData); resolve(true); }
-              else { _clearPendingReg(); await AUTH.signOut(); resolve(false); }
-            }
-          }
-        }catch(e){
-          console.error('checkSession DB error:', e.message);
+      if(!user){ resolve(false); return; }
+      try{
+        if(!user.emailVerified){
+          // Sem e-mail verificado as regras não permitem ler o banco: usa o cadastro pendente local.
           document.getElementById('splash').style.display = 'none';
-          document.getElementById('auth').style.display = 'flex';
-          resolve(false);
+          pendingRegData = pendingRegData || _loadPendingReg();
+          if(pendingRegData){ showVerifyScreen(pendingRegData); resolve(true); }
+          else { toast('Sessão de cadastro expirada. Por favor, crie sua conta novamente.'); await AUTH.signOut(); resolve(false); }
+          return;
         }
-      } else { resolve(false); }
+        await user.getIdToken(true);   // token com email_verified atualizado
+        const snap = await dbGet('users/'+user.uid);
+        if(snap.val()){
+          _clearPendingReg();
+          await startApp(snap.val()); resolve(true);
+        } else {
+          document.getElementById('splash').style.display = 'none';
+          if(!pendingRegData) pendingRegData = _loadPendingReg();
+          if(pendingRegData){ showVerifyScreen(pendingRegData); resolve(true); }
+          else { _clearPendingReg(); await AUTH.signOut(); resolve(false); }
+        }
+      }catch(e){
+        console.error('checkSession DB error:', e.message);
+        document.getElementById('splash').style.display = 'none';
+        document.getElementById('auth').style.display = 'flex';
+        resolve(false);
+      }
     });
   });
 }
@@ -903,7 +784,7 @@ function doLogout(){
   CU = null; usersCache = {};
   _clearPendingReg(); pendingRegData = null;
   clearTimeout(handleTimeout); clearTimeout(emailCheckTimeout);
-  _handleAnon = null;
+  pendingRoleCode = '';
   Object.keys(pageCache).forEach(k => pageCache[k]=false);
   if(feedListener)    { feedListener();     feedListener     = null; }
   if(_dmListener)     { _dmListener();      _dmListener      = null; }
@@ -955,9 +836,8 @@ function openRoleChangeModal(){
 function onNewRoleChange(){
   const role = document.getElementById('rc-new-role').value;
   const box  = document.getElementById('rc-code-box');
-  box.style.display = (role==='professor'||role==='admin') ? 'block' : 'none';
-  document.getElementById('rc-code-label').textContent =
-    role==='professor' ? '🔐 Código de Professor' : '🔐 Código de Admin';
+  box.style.display = (role==='professor') ? 'block' : 'none';
+  document.getElementById('rc-code-label').textContent = '🔐 Código de Professor';
 }
 
 async function saveRoleChange(){
@@ -967,20 +847,21 @@ async function saveRoleChange(){
   const errEl   = document.getElementById('rc-err');
 
   if(newRole === CU.role){ errEl.textContent='Você já possui este cargo.'; sh('rc-err'); return; }
+  if(newRole === 'admin'){ errEl.textContent='O cargo de administrador só pode ser concedido por outro administrador.'; sh('rc-err'); return; }
   if(!pass){ errEl.textContent='Digite sua senha atual.'; sh('rc-err'); return; }
 
   try{
-    const credential = firebase.auth.EmailAuthProvider.credential(CU.email, pass);
+    const credential = firebase.auth.EmailAuthProvider.credential(AUTH.currentUser.email, pass);
     await AUTH.currentUser.reauthenticateWithCredential(credential);
   }catch(e){ errEl.textContent='Senha incorreta.'; sh('rc-err'); return; }
 
-  if(newRole==='professor'||newRole==='admin'){
-    if(!code){ errEl.textContent='Código de autorização obrigatório.'; sh('rc-err'); return; }
-    const valid = await validateRoleCode(code, newRole);
-    if(!valid){ errEl.textContent='Código de autorização incorreto.'; sh('rc-err'); return; }
-  }
+  if(newRole==='professor' && !code){ errEl.textContent='Código de autorização obrigatório.'; sh('rc-err'); return; }
 
-  await DB.ref('users/'+CU.uid+'/role').set(newRole);
+  try{
+    await UserSvc.changeOwnRole(DB, CU.uid, newRole, code);   // o código é conferido pelas Security Rules
+  }catch(e){
+    errEl.textContent = e.name==='RoleCodeError' ? e.message : friendlyError(e); sh('rc-err'); return;
+  }
   CU.role = newRole;
   usersCache[CU.uid] = {...CU};
   closeModal('role-change-modal');
@@ -1012,7 +893,8 @@ async function confirmAdminRoleChange(){
   const targetUid = adminRoleTargetUid;
   const u = usersCache[targetUid];
   if(u && u.role === newRole){ document.getElementById('admin-role-err').textContent='Usuário já possui este cargo.'; sh('admin-role-err'); return; }
-  await DB.ref('users/'+targetUid+'/role').set(newRole);
+  try{ await UserSvc.adminSetRole(DB, targetUid, newRole); }
+  catch(e){ document.getElementById('admin-role-err').textContent = friendlyError(e); sh('admin-role-err'); return; }
   if(usersCache[targetUid]) usersCache[targetUid].role = newRole;
   closeModal('admin-role-modal');
   adminRoleTargetUid = null;
@@ -1061,7 +943,7 @@ function updAv(){
   const i = ini(CU.name);
   ['nav-av','cav','ncav'].forEach(id=>{
     const el = document.getElementById(id); if(!el) return;
-    if(CU.photo){ el.innerHTML=`<img src="${CU.photo}" alt="">`; } else { el.textContent=i; }
+    if(CU.photo && safeUrl(CU.photo)){ el.innerHTML=`<img src="${safeUrl(CU.photo)}" alt="">`; } else { el.textContent=i; }
   });
 }
 
@@ -1093,18 +975,8 @@ let _unreadListener = null;
  */
 function startUnreadBadgeListener(){
   if(_unreadListener){ _unreadListener(); _unreadListener = null; }
-  const ref = DB.ref('messages');
-  ref.on('value', snap => {
-    let total = 0;
-    snap.forEach(convSnap => {
-      const key = convSnap.key;
-      if(!key.includes(CU.uid)) return;
-      convSnap.forEach(msgSnap => {
-        const m = msgSnap.val();
-        if(m && m.from !== CU.uid && !m.read) total++;
-      });
-    });
-    // Atualiza badge do nav top
+  // Um listener por conversa do índice userChats/{uid} (antes: baixava TODAS as mensagens do banco).
+  _unreadListener = ChatSvc.watchUnread(DB, CU.uid, total => {
     const navBadge = document.getElementById('nav-chat-badge');
     const bnBadge  = document.getElementById('bn-chat-badge');
     if(total > 0){
@@ -1115,7 +987,6 @@ function startUnreadBadgeListener(){
       if(bnBadge)  bnBadge.style.display  = 'none';
     }
   });
-  _unreadListener = () => ref.off('value');
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -1123,10 +994,7 @@ function startUnreadBadgeListener(){
 // ══════════════════════════════════════════════════════════════
 function checkContentFilter(text){ const lower=text.toLowerCase(); return CONFIG.blockedWords.some(w=>lower.includes(w)); }
 
-async function sendToModeration(postData){
-  await DB.ref('moderation/'+postData.id).set({...postData,status:'pending',reportedAt:Date.now()});
-  toast('⚠️ Seu post foi enviado para moderação.');
-}
+// (o envio à fila de moderação é feito por PostSvc.createPost({needsModeration:true}))
 
 /**
  * Renderiza o painel de mensagens bloqueadas para o admin.
@@ -1176,25 +1044,26 @@ function setFeedTab(tab, el){
 }
 
 
+const _postCooldown = createCooldown(1500);   // apenas UX (anti duplo-clique) — NÃO é rate limiting de segurança
 async function doPost(){
   const txt = gv('ptx').trim();
   if(!txt && !postImages.length){toast('Escreva algo ou adicione uma foto!');return;}
-  const id = Date.now().toString(36)+Math.random().toString(36).slice(2,5);
-  const postData = {id,uid:CU.uid,author:CU.name,handle:CU.handle,authorRole:CU.role||'aluno',
-    campus:CU.campus||'',authorPhoto:CU.photo||'',text:txt,images:[...postImages], image:postImages[0]||'', ogPreview:ogPreviewData||null,
-    likes:{},upvotes:{},comments:{},ts:Date.now()};
-  if(checkContentFilter(txt)){ await sendToModeration(postData); document.getElementById('ptx').value=''; postImages=[]; renderPostImagePreview(); clearOgPreview(); return; }
+  if(!_postCooldown()) return;
+  const needsModeration = checkContentFilter(txt);
   try{
     loadingStart();
-    await DB.ref('posts/'+id).set(postData);
+    const { moderated } = await PostSvc.createPost(DB, CU, { text: txt, images: postImages, ogPreview: ogPreviewData }, { needsModeration });
     loadingDone();
     document.getElementById('ptx').value=''; postImages=[]; renderPostImagePreview(); clearOgPreview();
-    await DB.ref('users/'+CU.uid+'/postCount').transaction(v=>(v||0)+1);
+    if(moderated){ toast('⚠️ Seu post foi enviado para moderação.'); return; }
     CU.postCount = (CU.postCount||0)+1;
     await checkAndAwardBadges();
     pageCache.profile = false;
     toast('Post publicado! 🎉');
-  }catch(e){ loadingDone(); toast('Erro ao publicar. Imagem muito grande?');}
+  }catch(e){
+    loadingDone();
+    toast(e.name==='ValidationError' ? e.message : 'Erro ao publicar. '+friendlyError(e,'Imagem muito grande?'));
+  }
 }
 
 function skelCards(n=3){
@@ -1249,7 +1118,7 @@ function renderFeed(){
   feedListener = ()=>{ ref.off('value'); };
 }
 
-function imgSrc(src){ return src||''; }
+const imgSrc = safeUrl;   // só https/data:image (defesa em profundidade; as regras impõem o mesmo na escrita)
 
 function postHTML(p){
   const likes   = p.likes   ? Object.keys(p.likes)   : [];
@@ -1271,7 +1140,7 @@ function postHTML(p){
         <div class="cn">${escH(cm.author)} <span style="color:var(--t3);font-weight:400">@${escH(cm.handle)}</span> ${getRoleBadgeHTML(cm.authorRole||'aluno')}</div>
         <div class="ct">${escH(cm.text)}${cm.edited?'<span style="font-size:10px;color:var(--t3);margin-left:4px">(editado)</span>':''}</div>
         <div style="display:flex;gap:6px;margin-top:3px">
-          ${canEditCm?`<button style="background:none;border:none;cursor:pointer;color:var(--t3);font-size:11px;padding:0" onclick="openEditComment('${p.id}','${cm.id}','${escH(cm.text).replace(/'/g,"\\'")}')">✏️ Editar</button>`:''}
+          ${canEditCm?`<button style="background:none;border:none;cursor:pointer;color:var(--t3);font-size:11px;padding:0" onclick="openEditComment('${p.id}','${cm.id}',${escJs(cm.text)})">✏️ Editar</button>`:''}
           ${canDelCm?`<button style="background:none;border:none;cursor:pointer;color:var(--r);font-size:11px;padding:0" onclick="delComment('${p.id}','${cm.id}')">🗑 Excluir</button>`:''}
         </div>
       </div>
@@ -1309,7 +1178,7 @@ function postHTML(p){
       <button class="ab post-action-btn ${isBookmarked?'bkd':''}" onclick="toggleBookmark('${p.id}',${isBookmarked})" title="${isBookmarked?'Remover dos salvos':'Salvar post'}">
         <svg viewBox="0 0 24 24" fill="${isBookmarked?'currentColor':'none'}" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
       </button>
-      ${p.image?`<button class="ab post-action-btn" onclick="downloadPostImage('${escH(p.image)}','${p.id}')" title="Salvar imagem">
+      ${p.image?`<button class="ab post-action-btn" onclick="downloadPostImage(${escJs(p.image)},'${p.id}')" title="Salvar imagem">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
       </button>`:''}
       ${p.uid!==CU.uid?`<button class="ab post-action-btn report-btn" onclick="openReportPost('${p.id}','${p.uid}')" title="Denunciar post">
@@ -1325,8 +1194,8 @@ function postHTML(p){
   </div>`;
 }
 
-async function doLike(pid,liked){ const ref=DB.ref('posts/'+pid+'/likes/'+CU.uid); if(liked)await ref.remove();else await ref.set(true); }
-async function handleUpvote(pid,upvoted){ const ref=DB.ref('posts/'+pid+'/upvotes/'+CU.uid); if(upvoted)await ref.remove();else await ref.set(true); }
+async function doLike(pid,liked){ try{ await PostSvc.setReaction(DB, CU.uid, pid, 'likes', !liked); }catch(e){ toast(friendlyError(e)); } }
+async function handleUpvote(pid,upvoted){ try{ await PostSvc.setReaction(DB, CU.uid, pid, 'upvotes', !upvoted); }catch(e){ toast(friendlyError(e)); } }
 async function addC(pid){
   const el=document.getElementById('ci-'+pid); const txt=el.value.trim(); if(!txt) return;
   // Filtro de palavras proibidas nos comentários
@@ -1334,20 +1203,17 @@ async function addC(pid){
     toast('⚠️ Comentário bloqueado por conter linguagem inapropriada.');
     el.value=''; return;
   }
-  el.value='';
-  const cid=Date.now().toString(36)+Math.random().toString(36).slice(2,4);
-  await DB.ref('posts/'+pid+'/comments/'+cid).set({id:cid,uid:CU.uid,author:CU.name,handle:CU.handle,authorRole:CU.role||'aluno',authorPhoto:CU.photo||'',text:txt,ts:Date.now()});
-  // Atualiza contador de comentários no post e no usuário
-  await DB.ref('posts/'+pid+'/commentCount').transaction(v=>(v||0)+1);
-  await DB.ref('users/'+CU.uid+'/commentCount').transaction(v=>(v||0)+1);
-  CU.commentCount=(CU.commentCount||0)+1; checkAndAwardBadges();
+  try{
+    await PostSvc.addComment(DB, CU, pid, txt);
+    el.value='';
+    CU.commentCount=(CU.commentCount||0)+1; checkAndAwardBadges();
+  }catch(e){ toast(friendlyError(e)); }
 }
 function focC(pid){ const el=document.getElementById('ci-'+pid); if(el) el.focus(); }
 async function delPost(pid){
   if(!confirm('Excluir este post?')) return;
-  await DB.ref('posts/'+pid).remove();
-  await DB.ref('moderation/'+pid).remove();
-  toast('Post excluído');
+  try{ await PostSvc.deletePost(DB, CU, pid); toast('Post excluído'); }
+  catch(e){ toast(friendlyError(e)); }
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -1356,9 +1222,12 @@ async function delPost(pid){
 async function doNotice(){
   const txt=gv('ntx').trim(); if(!txt){toast('Escreva o aviso!');return;}
   if(CU.role!=='professor'&&CU.role!=='admin'){toast('Apenas professores e admins podem postar avisos.');return;}
-  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,5);
-  await DB.ref('notices/'+id).set({id,uid:CU.uid,author:CU.name,handle:CU.handle,authorRole:CU.role,campus:CU.campus||'',text:txt,ts:Date.now()});
-  document.getElementById('ntx').value=''; toast('Aviso publicado! 📢'); renderNotices();
+  if(txt.length>LIMITS.noticeText){toast('Aviso muito longo (máx. '+LIMITS.noticeText+').');return;}
+  const id=newId();
+  try{
+    await DB.ref('notices/'+id).set({id,uid:CU.uid,author:CU.name,handle:CU.handle,authorRole:CU.role,campus:CU.campus||'',text:txt,ts:Date.now()});
+    document.getElementById('ntx').value=''; toast('Aviso publicado! 📢'); renderNotices();
+  }catch(e){ toast(friendlyError(e)); }
 }
 function renderNotices(){
   const c=document.getElementById('notices-list');
@@ -1381,7 +1250,7 @@ function renderNotices(){
     pageCache.notices=true;
   });
 }
-async function delNotice(nid){ if(!confirm('Remover aviso?'))return; await DB.ref('notices/'+nid).remove(); renderNotices(); }
+async function delNotice(nid){ if(!confirm('Remover aviso?'))return; try{ await DB.ref('notices/'+nid).remove(); renderNotices(); }catch(e){ toast(friendlyError(e)); } }
 
 // ══════════════════════════════════════════════════════════════
 // MODULE: PROFILE (own)
@@ -1642,16 +1511,14 @@ function onBannerFitChange(mode) {
 
 async function saveProfile(){
   const name  = document.getElementById('ep-name').value.trim();
-  const handle= document.getElementById('ep-handle').value.trim().toLowerCase().replace(/[^a-z0-9_]/g,'');
+  const handle= normalizeHandle(document.getElementById('ep-handle').value);
   const bio   = document.getElementById('ep-bio').value.trim();
   const campus= document.getElementById('ep-campus').value;
   const course= document.getElementById('ep-course').value;
   const bannerColor=document.getElementById('ep-banner-color').value;
   if(!name||!handle){toast('Nome e @usuário são obrigatórios.');return;}
-  if(handle!==CU.handle){
-    const snap=await DB.ref('users').orderByChild('handle').equalTo(handle).once('value');
-    if(snap.val()){toast('@'+handle+' já está em uso!');return;}
-  }
+  if(handle.length < LIMITS.handleMin){toast('O @usuário precisa de ao menos '+LIMITS.handleMin+' caracteres.');return;}
+  if(bio.length > LIMITS.bio){toast('Bio muito longa (máx. '+LIMITS.bio+').');return;}
   const updates={name,handle,bio,campus,course,bannerColor,bannerFitMode:_bannerFitMode};
   // Se a foto nova é base64, faz upload para Cloudinary antes de salvar
   if(newProfilePhotoData && newProfilePhotoData.startsWith('data:')) {
@@ -1663,8 +1530,15 @@ async function saveProfile(){
   } else if(newProfilePhotoData) { updates.photo = newProfilePhotoData; }
   if(newProfileBgData)    updates.profileBanner=newProfileBgData;
   if(removeBgFlag)        updates.profileBanner='';
+  if(updates.profileBanner && updates.profileBanner.length > LIMITS.imageData){ toast('Imagem de capa muito grande. Escolha uma menor.'); return; }
   loadingStart();
-  await DB.ref('users/'+CU.uid).update(updates);
+  try{
+    await UserSvc.updateProfile(DB, CU, updates);   // troca de @: reivindica o novo → atualiza → libera o antigo
+  }catch(e){
+    loadingDone();
+    toast(e.name==='HandleTakenError' ? '@'+handle+' já está em uso!' : friendlyError(e,'Erro ao salvar o perfil.'));
+    return;
+  }
   loadingDone();
   Object.assign(CU, updates);
   usersCache[CU.uid]={...CU};
@@ -1676,6 +1550,13 @@ async function saveProfile(){
 async function confirmDeleteAccount(){
   if(!confirm('Tem certeza? Esta ação é irreversível!'))return;
   if(!confirm('CONFIRMAÇÃO FINAL: Excluir conta e todos os dados?'))return;
+  // O Firebase Auth exige login RECENTE para apagar a conta. Verifica ANTES de apagar os dados,
+  // para não deixar a conta "pela metade" (dados removidos, login ainda ativo).
+  const last = Date.parse(AUTH.currentUser && AUTH.currentUser.metadata && AUTH.currentUser.metadata.lastSignInTime);
+  if(last && Date.now() - last > 4*60*1000){
+    toast('Por segurança, faça logout e login novamente antes de excluir a conta.');
+    return;
+  }
   try{
     await deleteUserAccount(CU.uid);
     if(AUTH.currentUser) await AUTH.currentUser.delete();
@@ -1683,30 +1564,18 @@ async function confirmDeleteAccount(){
   }catch(e){
     if(e.code==='auth/requires-recent-login'){
       toast('Por segurança, faça logout e login novamente antes de excluir a conta.');
-    } else { toast('Erro ao excluir conta: '+e.message); }
+    } else { toast('Erro ao excluir conta: '+friendlyError(e, e.message)); }
   }
 }
 
 /**
- * Remove todos os dados do usuário do banco (posts, perfil, mensagens).
- * Chamado tanto pelo próprio usuário quanto pelo admin.
+ * Remove os dados do usuário (perfil, @, posts, resumos, conversas, grupos, notificações).
+ * Chamado pelo próprio usuário ou por um admin — a autorização é das Security Rules.
  */
 async function deleteUserAccount(uid){
   loadingStart();
-  // Remove perfil
-  await DB.ref('users/'+uid).remove();
-  // Remove posts
-  const ps=await DB.ref('posts').orderByChild('uid').equalTo(uid).once('value');
-  const del={}; ps.forEach(c=>{ del['posts/'+c.key]=null; });
-  if(Object.keys(del).length) await DB.ref().update(del);
-  // Remove mensagens diretas
-  const msSnap = await DB.ref('messages').once('value');
-  const dmDel = {};
-  msSnap.forEach(convSnap => {
-    if(convSnap.key.includes(uid)) dmDel['messages/'+convSnap.key] = null;
-  });
-  if(Object.keys(dmDel).length) await DB.ref().update(dmDel);
-  loadingDone();
+  try{ await UserSvc.deleteAccount(DB, uid); }
+  finally{ loadingDone(); }
   delete usersCache[uid];
   toast('Conta excluída.');
 }
@@ -1824,7 +1693,7 @@ function srch(){ renderExplore(document.getElementById('si').value.toLowerCase()
 // ══════════════════════════════════════════════════════════════
 // MODULE: DM CHAT
 // ══════════════════════════════════════════════════════════════
-function ck(a,b){ return [a,b].sort().join('_'); }
+const ck = ChatSvc.convKey;
 
 function setChatTab(tab, el){
   currentChatTab=tab;
@@ -1847,17 +1716,20 @@ async function renderChatList(){
   document.getElementById('create-group-area').style.display='none';
   if(!Object.keys(usersCache).length) await loadUsersCache();
   loadingStart();
-  const msSnap=await DB.ref('messages').once('value');
+  // Índice userChats/{uid} → só as MINHAS conversas (antes: baixava `messages` inteiro, de todos).
+  let convs=[];
+  try{
+    const peers=await ChatSvc.loadPeers(DB, CU.uid);
+    const rows=await Promise.all(Object.keys(peers).map(async peerUid=>{
+      const other=usersCache[peerUid]; if(!other) return null;
+      const raw=await ChatSvc.loadRecent(DB, CU.uid, peerUid, 50).catch(()=>({}));
+      const msgs=Object.values(raw).sort((a,b)=>(a.ts||0)-(b.ts||0)); if(!msgs.length) return null;
+      const unread=msgs.filter(m=>m.from!==CU.uid&&!m.read).length;
+      return {user:other,msgs,last:msgs[msgs.length-1],unread};
+    }));
+    convs=rows.filter(Boolean);
+  }catch(e){ console.warn('renderChatList:', e.message); }
   loadingDone();
-  const convs=[];
-  msSnap.forEach(ch=>{
-    const key=ch.key; if(!key.includes(CU.uid)) return;
-    const msgs=snapshotToArray(ch); if(!msgs.length) return;
-    const parts=key.split('_'); const otherUid=parts.find(x=>x!==CU.uid);
-    const other=usersCache[otherUid]; if(!other) return;
-    const unread=msgs.filter(m=>m.from!==CU.uid&&!m.read).length;
-    convs.push({user:other,msgs,last:msgs[msgs.length-1],unread});
-  });
   // Conversas com não lidos vêm primeiro, depois ordena por timestamp
   convs.sort((a,b)=>{
     if(b.unread !== a.unread) return b.unread - a.unread;
@@ -1893,10 +1765,10 @@ async function openChat(uid){
   document.getElementById('cw-role-badge').innerHTML=getRoleBadgeHTML(u.role||'aluno');
   document.getElementById('cw').classList.add('on');
   const key=ck(CU.uid,uid);
-  const ms=await DB.ref('messages/'+key).once('value');
-  const updates={};
-  ms.forEach(ch=>{ const m=ch.val(); if(m.from!==CU.uid&&!m.read) updates['messages/'+key+'/'+ch.key+'/read']=true; });
-  if(Object.keys(updates).length) await DB.ref().update(updates);
+  try{
+    const recent=await ChatSvc.loadRecent(DB, CU.uid, uid, 200);
+    await ChatSvc.markConversationRead(DB, CU, uid, recent);
+  }catch(e){ /* conversa nova (sem mensagens) ou sem permissão: segue */ }
   attachDmListener(key);
 }
 
@@ -1925,17 +1797,17 @@ function closeChat(){
   chatWith=null; renderChatList();
 }
 
+const _msgCooldown = createCooldown(400);   // apenas UX (anti duplo-clique); não é rate limiting de segurança
 async function sndMsg(){
   const inp=document.getElementById('cmi');
   const txt=inp.value.trim();
   if(!txt||!chatWith) return;
-  inp.value='';
-  const key=ck(CU.uid,chatWith.uid);
-  const mid=Date.now().toString(36)+Math.random().toString(36).slice(2,4);
+  if(!_msgCooldown()) return;
   try{
-    await DB.ref('messages/'+key+'/'+mid).set({id:mid,from:CU.uid,text:txt,ts:Date.now(),read:false});
-    DB.ref('users/'+CU.uid+'/msgCount').transaction(v=>(v||0)+1).then(()=>{ CU.msgCount=(CU.msgCount||0)+1; checkAndAwardBadges(); });
-  }catch(e){ toast('Erro ao enviar mensagem.'); }
+    await ChatSvc.sendDm(DB, CU, chatWith.uid, txt);
+    inp.value='';
+    CU.msgCount=(CU.msgCount||0)+1; checkAndAwardBadges();
+  }catch(e){ toast(e.name==='ValidationError' ? e.message : friendlyError(e,'Erro ao enviar mensagem.')); }
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -1972,7 +1844,7 @@ function searchGroupMember(){
       u.uid!==CU.uid&&!selectedGroupMembers.find(m=>m.uid===u.uid)&&
       (u.name.toLowerCase().includes(q)||u.handle.includes(q))).slice(0,5);
     document.getElementById('gmember-results').innerHTML=results.map(u=>
-      `<div style="display:flex;align-items:center;gap:8px;padding:7px;cursor:pointer;border-radius:8px;background:var(--s2);margin-bottom:4px" onclick="addGroupMember('${u.uid}','${escH(u.name)}','${escH(u.handle)}')">
+      `<div style="display:flex;align-items:center;gap:8px;padding:7px;cursor:pointer;border-radius:8px;background:var(--s2);margin-bottom:4px" onclick="addGroupMember('${u.uid}',${escJs(u.name)},${escJs(u.handle)})">
         <div style="width:28px;height:28px;border-radius:50%;background:var(--g);color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;overflow:hidden">${u.photo?`<img src="${imgSrc(u.photo)}" style="width:100%;height:100%;object-fit:cover">`:ini(u.name)}</div>
         <div><div style="font-size:13px;font-weight:600">${escH(u.name)}</div><div style="font-size:11px;color:var(--t3)">@${escH(u.handle)}</div></div>
       </div>`).join('');
@@ -1997,12 +1869,9 @@ async function createGroup(){
   const name=document.getElementById('gname').value.trim();
   if(!name){toast('Digite o nome do grupo.');return;}
   if(!selectedGroupMembers.length){toast('Adicione pelo menos 1 membro.');return;}
-  const gid=Date.now().toString(36)+Math.random().toString(36).slice(2,5);
-  const members={[CU.uid]:true};
-  selectedGroupMembers.forEach(m=>members[m.uid]=true);
-  const groupData={id:gid,name,emoji:'👥',createdBy:CU.uid,members,createdAt:Date.now()};
-  if(selectedGroupPhoto) groupData.photo=selectedGroupPhoto;
-  await DB.ref('groups/'+gid).set(groupData);
+  try{
+    await ChatSvc.createGroup(DB, CU, { name, emoji:'👥', memberUids: selectedGroupMembers.map(m=>m.uid), photo: selectedGroupPhoto||'' });
+  }catch(e){ toast(e.name==='ValidationError' ? e.message : friendlyError(e,'Erro ao criar o grupo.')); return; }
   selectedGroupMembers=[]; selectedGroupEmoji='👥'; selectedGroupPhoto=null;
   document.getElementById('gname').value='';
   document.getElementById('gmembers-selected').innerHTML='';
@@ -2014,16 +1883,13 @@ async function createGroup(){
 }
 
 async function renderGroupsList(){
-  const snap=await dbGet('groups');
-  const groups=[]; snap.forEach(c=>{const g=c.val();if(g.members&&g.members[CU.uid])groups.push(g);});
+  const groups=await ChatSvc.loadMyGroups(DB, CU.uid).catch(()=>[]);   // índice userGroups/{uid}
   const el=document.getElementById('groups-list'); el.style.display='';
   if(!groups.length){el.innerHTML='<div class="es"><div class="ei">👥</div><div class="et">Sem grupos</div><div style="font-size:13px;color:var(--t3)">Crie um grupo!</div></div>';return;}
-  const msSnap=await DB.ref('groupMessages').once('value');
-  el.innerHTML=groups.map(g=>{
-    const gsnap=msSnap.child(g.id); const gmsgs=snapshotToArray(gsnap);
-    gmsgs.sort((a,b)=>a.ts-b.ts);
-    const last=gmsgs.length?gmsgs[gmsgs.length-1]:null;
-    const avatarHTML=g.photo?`<img src="${imgSrc(g.photo)}" alt="">`:(g.emoji||'👥');
+  const lasts=await Promise.all(groups.map(g=>ChatSvc.lastGroupMessage(DB, g.id).catch(()=>null)));
+  el.innerHTML=groups.map((g,i)=>{
+    const last=lasts[i];
+    const avatarHTML=g.photo?`<img src="${imgSrc(g.photo)}" alt="">`:escH(g.emoji||'👥');
     return`<div class="gc-item" onclick="openGroupChat('${g.id}')">
       <div class="gc-av">${avatarHTML}</div>
       <div style="flex:1;min-width:0">
@@ -2075,13 +1941,12 @@ async function sndGroupMsg(){
   const txt=inp.value.trim();
   if(!txt) return;
   if(!currentGroupId){ toast('Erro: grupo não identificado.'); return; }
+  if(!_msgCooldown()) return;
   inp.value=''; inp.focus();
-  const gid=currentGroupId;
   try{
-    await DB.ref('groupMessages/'+gid).push({from:CU.uid,senderName:CU.name,text:txt,ts:Date.now()});
-    await DB.ref('users/'+CU.uid+'/msgCount').transaction(v=>(v||0)+1);
+    await ChatSvc.sendGroupMessage(DB, CU, currentGroupId, txt);
     CU.msgCount=(CU.msgCount||0)+1; checkAndAwardBadges();
-  }catch(e){ toast('Erro ao enviar mensagem.'); }
+  }catch(e){ inp.value=txt; toast(e.name==='ValidationError' ? e.message : friendlyError(e,'Erro ao enviar mensagem.')); }
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -2106,14 +1971,13 @@ async function checkAndAwardBadges(){
     if (!freshUser) return;
     Object.assign(CU, freshUser);
     usersCache[CU.uid] = { ...CU };
-
-    const defs = getBadgeDefs();
-    const newBadges = defs.filter(b => b.check(CU) && !(CU.badges || {})[b.id]);
-    for(const b of newBadges){
-      await DB.ref('users/' + CU.uid + '/badges/' + b.id).set(true);
+    // As Security Rules só aceitam o badge se o requisito objetivo já está gravado no perfil.
+    const earned = await BadgeSvc.awardEligibleBadges(DB, CU, getBadgeDefs());
+    for(const id of earned){
+      const b = getBadgeDefs().find(x=>x.id===id);
       if(!CU.badges) CU.badges = {};
-      CU.badges[b.id] = true;
-      toast('🏅 Badge conquistada: ' + b.name + '!');
+      CU.badges[id] = true;
+      toast('🏅 Badge conquistada: ' + (b ? b.name : id) + '!');
       await new Promise(r => setTimeout(r, 1500));
     }
   } catch(e) { console.warn('checkAndAwardBadges error:', e.message); }
@@ -2176,7 +2040,7 @@ function searchAddGroupMember(){
       (u.name.toLowerCase().includes(q) || u.handle.includes(q))
     ).slice(0,5);
     document.getElementById('gd-member-results').innerHTML = results.map(u=>
-      `<div style="display:flex;align-items:center;gap:8px;padding:7px;cursor:pointer;border-radius:8px;background:var(--s2);margin-bottom:4px" onclick="addMemberToExistingGroup('${u.uid}','${escH(u.name)}')">
+      `<div style="display:flex;align-items:center;gap:8px;padding:7px;cursor:pointer;border-radius:8px;background:var(--s2);margin-bottom:4px" onclick="addMemberToExistingGroup('${u.uid}',${escJs(u.name)})">
         <div style="width:28px;height:28px;border-radius:50%;background:var(--g);color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;overflow:hidden">${u.photo?`<img src="${imgSrc(u.photo)}" style="width:100%;height:100%;object-fit:cover">`:ini(u.name)}</div>
         <div><div style="font-size:13px;font-weight:600">${escH(u.name)}</div><div style="font-size:11px;color:var(--t3)">@${escH(u.handle)}</div></div>
         <span style="margin-left:auto;font-size:12px;color:var(--g);font-weight:600">+ Adicionar</span>
@@ -2190,7 +2054,8 @@ function searchAddGroupMember(){
  */
 async function addMemberToExistingGroup(uid, name){
   if(!currentGroupId || !groupChatWith) return;
-  await DB.ref('groups/'+currentGroupId+'/members/'+uid).set(true);
+  try{ await ChatSvc.addGroupMember(DB, currentGroupId, uid); }
+  catch(e){ toast(friendlyError(e)); return; }
   if(!groupChatWith.members) groupChatWith.members = {};
   groupChatWith.members[uid] = true;
   document.getElementById('gd-member-search').value = '';
@@ -2221,9 +2086,11 @@ async function saveGroupEdit(){
   const name=document.getElementById('eg-name').value.trim();
   const desc=document.getElementById('eg-desc').value.trim();
   if(!name){toast('Nome do grupo é obrigatório.');return;}
+  if(name.length>LIMITS.groupName||desc.length>LIMITS.groupDescription){toast('Nome ou descrição muito longos.');return;}
   const updates={name,description:desc};
   if(editGroupPhotoData) updates.photo=editGroupPhotoData;
-  await DB.ref('groups/'+currentGroupId).update(updates);
+  try{ await DB.ref('groups/'+currentGroupId).update(updates); }
+  catch(e){ toast(friendlyError(e)); return; }
   Object.assign(groupChatWith,updates);
   document.getElementById('gcwn').textContent=name;
   if(editGroupPhotoData){
@@ -2247,7 +2114,8 @@ function populateEditGroupModal(){
 async function removeMemberFromGroup(uid){
   if(!currentGroupId||!groupChatWith) return;
   if(!confirm('Remover este membro do grupo?')) return;
-  await DB.ref('groups/'+currentGroupId+'/members/'+uid).remove();
+  try{ await ChatSvc.removeGroupMember(DB, currentGroupId, uid); }
+  catch(e){ toast(friendlyError(e)); return; }
   delete groupChatWith.members[uid];
   openGroupDetail(); toast('Membro removido.');
 }
@@ -2255,7 +2123,8 @@ async function removeMemberFromGroup(uid){
 async function leaveGroup(){
   if(!currentGroupId) return;
   if(!confirm('Sair deste grupo?')) return;
-  await DB.ref('groups/'+currentGroupId+'/members/'+CU.uid).remove();
+  try{ await ChatSvc.removeGroupMember(DB, currentGroupId, CU.uid); }
+  catch(e){ toast(friendlyError(e)); return; }
   closeGroupDetail(); closeGroupChat(); toast('Você saiu do grupo.');
 }
 
@@ -2281,7 +2150,7 @@ function renderResumos(){
     <p style="color:var(--t2);font-size:14px;margin-bottom:16px">Selecione uma matéria para ver os resumos compartilhados</p>
     <div class="subject-grid">
       ${CONFIG.subjects.map(s=>`
-        <div class="subject-card" onclick="selectSubject('${escH(s.name)}')">
+        <div class="subject-card" onclick="selectSubject(${escJs(s.name)})">
           <div class="subject-icon">${s.icon}</div>
           <div class="subject-name">${escH(s.name)}</div>
         </div>`).join('')}
@@ -2359,16 +2228,17 @@ async function publishResumo(){
   const text=document.getElementById('resumo-text').value.trim();
   if(!text&&!resumoImgData){toast('Adicione texto ou imagem ao resumo!');return;}
   if(!currentSubject){toast('Selecione uma matéria primeiro.');return;}
-  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+  if(text.length>LIMITS.resumoText){toast('Resumo muito longo (máx. '+LIMITS.resumoText+' caracteres).');return;}
+  if(resumoImgData && resumoImgData.length>LIMITS.imageData){toast('Imagem muito grande. Escolha uma menor.');return;}
+  const id=newId();
   const payload={id,uid:CU.uid,author:CU.name,handle:CU.handle,authorRole:CU.role||'aluno',
-    authorPhoto:CU.photo||'',subject:currentSubject,text:text||'',image:resumoImgData||'',likes:{},ts:Date.now()};
+    authorPhoto:CU.photo||'',subject:currentSubject,text:text||'',image:resumoImgData||'',ts:Date.now()};
   try{
     await DB.ref('resumos/'+id).set(payload);
     document.getElementById('resumo-text').value=''; removeResumoImg();
-    await DB.ref('users/'+CU.uid+'/postCount').transaction(v=>(v||0)+1);
-    CU.postCount=(CU.postCount||0)+1; checkAndAwardBadges();
+    BadgeSvc.incrementCounter(DB, CU.uid, 'postCount').then(()=>{ CU.postCount=(CU.postCount||0)+1; checkAndAwardBadges(); });
     pageCache.profile=false; toast('Resumo publicado! 📚');
-  }catch(err){ toast('Erro ao publicar. Imagem muito grande?'); }
+  }catch(err){ toast('Erro ao publicar. '+friendlyError(err,'Imagem muito grande?')); }
 }
 
 function startResumoFeedListener(){
@@ -2428,7 +2298,7 @@ function buildResumoCardHTML(r){
         <svg viewBox="0 0 24 24" fill="${isLiked?'currentColor':'none'}" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
         ${likeUids.length}
       </button>
-      ${r.image?`<button class="ab post-action-btn" onclick="downloadPostImage('${escH(r.image)}','${r.id}')" title="Baixar imagem">
+      ${r.image?`<button class="ab post-action-btn" onclick="downloadPostImage(${escJs(r.image)},'${r.id}')" title="Baixar imagem">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         Baixar
       </button>`:''}
@@ -2438,11 +2308,11 @@ function buildResumoCardHTML(r){
 
 async function toggleResumoLike(resumoId, currentlyLiked){
   const ref=DB.ref('resumos/'+resumoId+'/likes/'+CU.uid);
-  if(currentlyLiked) await ref.remove(); else await ref.set(true);
+  try{ if(currentlyLiked) await ref.remove(); else await ref.set(true); }catch(e){ toast(friendlyError(e)); }
 }
 async function deleteResumo(resumoId){
   if(!confirm('Excluir este resumo?')) return;
-  await DB.ref('resumos/'+resumoId).remove(); toast('Resumo excluído.');
+  try{ await DB.ref('resumos/'+resumoId).remove(); toast('Resumo excluído.'); }catch(e){ toast(friendlyError(e)); }
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -2456,7 +2326,6 @@ function requireAdmin(){
 
 async function renderAdminDb(){
   if(!requireAdmin()) return;
-  await ensureRolesAuth();
   currentAdminTab='db';
   document.getElementById('admin-db-content').innerHTML=`
     <div class="ptitle">🛡️ Painel Admin</div>
@@ -2519,6 +2388,12 @@ async function renderAdminUsers(){
   window._adminUsersAll = Object.values(usersCache).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
   window._adminRoleFilter = 'all';
   filterAdminUsers();
+  // E-mails ficam em userPrivate/{uid}/email (legível só pelo dono e por admins) — carregados sob demanda.
+  await Promise.all(window._adminUsersAll.map(async u=>{
+    if(u.email) return;
+    try{ u.email = (await DB.ref('userPrivate/'+u.uid+'/email').once('value')).val() || ''; }catch(_){}
+  }));
+  filterAdminUsers();
 }
 
 function setAdminRoleFilter(role, el){
@@ -2559,7 +2434,7 @@ function filterAdminUsers(){
       <div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0">
         <button class="btn btn-s" style="font-size:11px" onclick="openOtherProfile('${u.uid}')">👁 Perfil</button>
         <button class="btn btn-s" style="background:var(--gold);border:none;font-size:11px" onclick="openAdminRoleModal('${u.uid}')">🔄 Cargo</button>
-        ${u.uid!==CU.uid?`<button class="btn btn-s" style="background:var(--r);border:none;color:#fff;font-size:11px" onclick="openPunishFromAdmin('${u.uid}','${escH(u.name).replace(/'/g,"\\'")}')">⚖️ Punir</button>`:''}
+        ${u.uid!==CU.uid?`<button class="btn btn-s" style="background:var(--r);border:none;color:#fff;font-size:11px" onclick="openPunishFromAdmin('${u.uid}',${escJs(u.name)})">⚖️ Punir</button>`:''}
         ${u.uid!==CU.uid?`<button class="btn-r" style="font-size:11px;padding:4px 8px" onclick="adminDeleteUser('${u.uid}')">🗑</button>`:''}
       </div>
     </div>`).join('');
@@ -2751,8 +2626,8 @@ function renderAdminCfgCourses(){
           <div class="group-course-add">
             <div style="font-size:11px;color:var(--t3);margin-bottom:4px">Adicionar curso a este grupo:</div>
             <div style="display:flex;gap:6px">
-              <input class="fi" id="add-course-${escH(g)}" placeholder="Nome do novo curso" style="padding:6px 10px;font-size:12px" onkeydown="if(event.key==='Enter')addCourseToGroup('${escH(g)}')">
-              <button class="btn btn-s" style="font-size:12px" onclick="addCourseToGroup('${escH(g)}')">+</button>
+              <input class="fi" id="add-course-${escH(g)}" placeholder="Nome do novo curso" style="padding:6px 10px;font-size:12px" onkeydown="if(event.key==='Enter')addCourseToGroup(${escJs(g)})">
+              <button class="btn btn-s" style="font-size:12px" onclick="addCourseToGroup(${escJs(g)})">+</button>
             </div>
           </div>
         </div>`).join('')}
@@ -2803,10 +2678,10 @@ async function adminDeleteAllMessages(){
   if(!confirm('CONFIRMAÇÃO FINAL: esta ação não pode ser desfeita.')) return;
   try{
     loadingStart();
-    await DB.ref().update({messages:null,groupMessages:null});
+    await AdminSvc.deleteAllMessages(DB);   // as regras só deixam ADMIN apagar (nunca escrever) em massa
     loadingDone();
     toast('✅ Todas as mensagens foram apagadas.'); renderAdminDbContent();
-  }catch(e){ loadingDone(); toast('Erro: '+e.message); }
+  }catch(e){ loadingDone(); toast('Erro: '+friendlyError(e, e.message)); }
 }
 
 async function adminDeleteNonAdminUsers(){
@@ -2815,17 +2690,12 @@ async function adminDeleteNonAdminUsers(){
   if(!confirm('CONFIRMAÇÃO FINAL: esta ação não pode ser desfeita.')) return;
   try{
     loadingStart();
-    const usersSnap=await DB.ref('users').once('value');
-    const batch={};
-    usersSnap.forEach(child=>{ const u=child.val(); if(u.role!=='admin') batch['users/'+u.uid]=null; });
-    const postsSnap=await DB.ref('posts').once('value');
-    postsSnap.forEach(child=>{ const p=child.val(); const owner=usersSnap.child(p.uid).val(); if(owner&&owner.role!=='admin') batch['posts/'+p.id]=null; });
-    const count=Object.keys(batch).filter(k=>k.startsWith('users/')).length;
-    await DB.ref().update(batch);
+    await loadUsersCache();
+    const count = await AdminSvc.deleteNonAdminUsers(DB, usersCache);   // posts, resumos, @, conversas, grupos...
     loadingDone();
     await loadUsersCache();
     toast(`✅ ${count} usuário(s) deletados.`); renderAdminDbContent();
-  }catch(e){ loadingDone(); toast('Erro: '+e.message); }
+  }catch(e){ loadingDone(); toast('Erro: '+friendlyError(e, e.message)); }
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -2853,14 +2723,7 @@ function ta(ts){
   return Math.floor(s/86400)+'d'; 
 }
 
-/** Escapa HTML para evitar XSS */
-function escH(s){ 
-  return String(s||'')
-    .replace(/&/g,'&amp;')
-    .replace(/</g,'&lt;')
-    .replace(/>/g,'&gt;')
-    .replace(/\"/g,'&quot;'); 
-}
+/* escH/escJs/safeUrl: ver src/utils/html.js */
 
 /** Exibe mensagem flutuante temporária */
 function toast(msg){ 
@@ -2935,6 +2798,8 @@ async function startApp(u){
   }
 
   CU = u;
+  CU.blocked = await UserSvc.loadBlocked(DB, u.uid);   // bloqueios agora são privados (userPrivate)
+  UserSvc.ensureSelfIndexes(DB, u, AUTH.currentUser && AUTH.currentUser.email);   // migração preguiçosa (@, e-mail)
   document.getElementById('splash').style.display        = 'none';
   document.getElementById('auth').style.display          = 'none';
   document.getElementById('verify-screen').style.display = 'none';
@@ -3155,17 +3020,16 @@ function processPostText(text) {
   safe = safe.replace(/@([a-z0-9_]+)/gi,
     (_, h) => `<a class="mention" onclick="openProfileByHandle('${h}')" href="javascript:void(0)">@${h}</a>`);
   safe = safe.replace(/#([^\s#&<>]+)/g,
-    (_, tag) => `<a class="hashtag" onclick="searchByHashtag('${escH(tag)}')" href="javascript:void(0)">#${tag}</a>`);
+    (_, tag) => `<a class="hashtag" onclick="searchByHashtag(${escJs(tag)})" href="javascript:void(0)">#${tag}</a>`);
   return safe;
 }
 
 /** Abre o perfil de um usuário pelo @handle */
 async function openProfileByHandle(handle) {
   try {
-    const snap = await DB.ref('users').orderByChild('handle').equalTo(handle).once('value');
+    const snap = await DB.ref('handles/' + normalizeHandle(handle)).once('value');
     if (!snap.val()) { toast('@' + handle + ' não encontrado.'); return; }
-    const uid = Object.keys(snap.val())[0];
-    openOtherProfile(uid);
+    openOtherProfile(snap.val().uid);
   } catch { toast('Erro ao buscar perfil.'); }
 }
 
@@ -3242,7 +3106,7 @@ async function isFollowing(targetUid) {
 
 async function blockUser(targetUid) {
   if (!confirm('Bloquear este usuário? Seus posts e mensagens não aparecerão mais para você.')) return;
-  await DB.ref(`users/${CU.uid}/blocked/${targetUid}`).set(true);
+  try { await UserSvc.blockUser(DB, CU.uid, targetUid); } catch(e) { toast(friendlyError(e)); return; }
   if (!CU.blocked) CU.blocked = {};
   CU.blocked[targetUid] = true;
   closeOtherProfile();
@@ -3251,7 +3115,7 @@ async function blockUser(targetUid) {
 }
 
 async function unblockUser(targetUid) {
-  await DB.ref(`users/${CU.uid}/blocked/${targetUid}`).remove();
+  try { await UserSvc.unblockUser(DB, CU.uid, targetUid); } catch(e) { toast(friendlyError(e)); return; }
   if (CU.blocked) delete CU.blocked[targetUid];
   toast('Usuário desbloqueado.');
 }
@@ -3296,19 +3160,13 @@ async function submitUserReport() {
   if (!reason) { errEl.textContent = 'Selecione o motivo da denúncia.'; sh('report-err'); return; }
   if (!reportTargetUid) { closeModal('report-user-modal'); return; }
   const u   = usersCache[reportTargetUid] || {};
-  const rid = Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
   try {
-    await DB.ref('reports/users/' + rid).set({
-      id: rid, targetUid: reportTargetUid,
-      targetHandle: u.handle || '', targetName: u.name || '',
-      reportedBy: CU.uid, reporterHandle: CU.handle,
-      reason, detail, ts: Date.now(), status: 'pending'
-    });
+    await ModSvc.reportUser(DB, CU, { uid: reportTargetUid, handle: u.handle, name: u.name }, reason, detail);
     closeModal('report-user-modal');
     reportTargetUid = null;
     toast('🚩 Denúncia enviada. A equipe irá analisar em breve.');
   } catch(e) {
-    errEl.textContent = 'Erro ao enviar denúncia: ' + (e.message || 'Verifique as regras do Firebase.');
+    errEl.textContent = e.name === 'DuplicateReportError' ? e.message : 'Erro ao enviar denúncia: ' + friendlyError(e, e.message);
     sh('report-err');
   }
 }
@@ -3327,7 +3185,8 @@ async function saveEditPost() {
   const pid     = document.getElementById('edit-post-id').value;
   const newText = document.getElementById('edit-post-text').value.trim();
   if (!newText) { toast('O post não pode ficar vazio.'); return; }
-  await DB.ref('posts/' + pid).update({ text: newText, edited: true });
+  try { await PostSvc.editPost(DB, pid, newText); }
+  catch(e) { toast(e.name==='ValidationError' ? e.message : friendlyError(e)); return; }
   closeModal('edit-post-modal');
   toast('Post atualizado ✅');
 }
@@ -3344,16 +3203,15 @@ async function saveEditComment() {
   const cid     = document.getElementById('edit-comment-cid').value;
   const newText = document.getElementById('edit-comment-text').value.trim();
   if (!newText) { toast('Comentário não pode ficar vazio.'); return; }
-  await DB.ref(`posts/${pid}/comments/${cid}`).update({ text: newText, edited: true });
+  try { await PostSvc.editComment(DB, pid, cid, newText); }
+  catch(e) { toast(e.name==='ValidationError' ? e.message : friendlyError(e)); return; }
   closeModal('edit-comment-modal');
   toast('Comentário atualizado ✅');
 }
 
 async function delComment(pid, cid) {
   if (!confirm('Excluir este comentário?')) return;
-  await DB.ref(`posts/${pid}/comments/${cid}`).remove();
-  // Decrementa contador de comentários no post
-  await DB.ref('posts/'+pid+'/commentCount').transaction(v => Math.max(0,(v||0)-1));
+  try { await PostSvc.deleteComment(DB, pid, cid); } catch(e) { toast(friendlyError(e)); return; }
   toast('Comentário excluído.');
 }
 
@@ -3501,16 +3359,13 @@ function notifIcon(type) {
 }
 
 async function handleNotifClick(nid, relatedUid) {
-  await DB.ref(`notifications/${CU.uid}/${nid}/read`).set(true);
+  try { await NotifSvc.markRead(DB, CU.uid, nid); } catch(_) {}
   if (relatedUid) openOtherProfile(relatedUid);
   closeNotifPanel();
 }
 
 async function markAllNotifsRead() {
-  const snap = await dbGet('notifications/' + CU.uid);
-  const upd  = {};
-  snap.forEach(c => { upd[`notifications/${CU.uid}/${c.key}/read`] = true; });
-  if (Object.keys(upd).length) await DB.ref().update(upd);
+  try { await NotifSvc.markAllRead(DB, CU.uid); } catch(e) { toast(friendlyError(e)); return; }
   toast('✅ Notificações marcadas como lidas.');
   loadNotifList();
 }
@@ -3523,14 +3378,8 @@ async function markAllNotifsRead() {
  * @param {object} extra - { relatedUid, relatedPostId, fromAdmin }
  */
 async function sendNotification(targetUid, type, text, extra = {}) {
-  if (!targetUid || targetUid === CU.uid) return;
-  const nid = Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
-  await DB.ref(`notifications/${targetUid}/${nid}`).set({
-    id: nid, type, text, ts: Date.now(), read: false,
-    relatedUid:    extra.relatedUid    || CU.uid,
-    relatedPostId: extra.relatedPostId || '',
-    fromAdmin:     extra.fromAdmin     || false,
-  });
+  // `relatedUid` é sempre o remetente real; tipos admin/ban/timeout só passam nas regras se CU for admin.
+  return NotifSvc.sendNotification(DB, CU, targetUid, type, text, extra);
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -3693,23 +3542,15 @@ async function renderModerationPosts() {
 async function sendWarnToUser(targetUid, postId) {
   const warnText = document.getElementById('warn-text-' + postId)?.value?.trim();
   if (!warnText) { toast('Escreva o aviso antes de enviar.'); return; }
-  const key = ck(CU.uid, targetUid);
-  const mid = Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
-  await DB.ref(`messages/${key}/${mid}`).set({
-    id: mid, from: CU.uid,
-    text: '⚠️ [Aviso do Moderador]\n' + warnText,
-    ts: Date.now(), read: false
-  });
+  try { await ModSvc.warnUser(DB, CU, targetUid, warnText); }
+  catch(e) { toast(friendlyError(e)); return; }
   await sendNotification(targetUid, 'admin', '[Aviso do Moderador]: ' + warnText.slice(0, 80), { fromAdmin: true });
   toast('✅ Aviso enviado!');
 }
 
 async function approvePost(pid) {
-  const snap = await dbGet('moderation/' + pid);
-  const p    = snap.val(); if (!p) return;
-  const { status, reportedAt, ...postData } = p;
-  await DB.ref('posts/' + pid).set({ ...postData, approved: true });
-  await DB.ref('moderation/' + pid).remove();
+  try { await PostSvc.approveModerated(DB, pid); }   // cria o post (mesmo autor) e tira da fila, atomicamente
+  catch(e) { toast(friendlyError(e)); return; }
   toast('Post aprovado ✅'); renderModerationPosts();
 }
 
@@ -3718,7 +3559,7 @@ async function rejectPost(pid) {
   // Busca dados do post antes de remover para oferecer punição
   const snap = await dbGet('moderation/' + pid);
   const p = snap.val();
-  await DB.ref('moderation/' + pid).remove();
+  try { await PostSvc.rejectModerated(DB, pid); } catch(e) { toast(friendlyError(e)); return; }
   toast('Post excluído.');
   // Oferece opção de punir o autor
   if (p && p.uid) {
@@ -3763,7 +3604,7 @@ async function renderUserReports() {
         </div>
       </div>
       <div class="mod-actions">
-        <button class="btn btn-s" onclick="openPunishModal('${r.id}','${r.targetUid}','${escH(r.targetName)}')">
+        <button class="btn btn-s" onclick="openPunishModal('${r.id}','${r.targetUid}',${escJs(r.targetName)})">
           ⚖️ Aplicar Punição
         </button>
         <button class="btn btn-o btn-s" onclick="openOtherProfile('${r.targetUid}')">👁 Ver perfil</button>
@@ -3813,7 +3654,7 @@ async function applyPunishment() {
   }
 
   // Motivo padrão se vazio
-  const finalMsg = msg || 'Violação dos termos da comunidade IFConnect.';
+  const finalMsg = (msg || 'Violação dos termos da comunidade IFConnect.').slice(0, LIMITS.statusReason);
 
   if (type === 'ban') {
     await DB.ref('users/' + targetUid + '/status').set({
@@ -3836,15 +3677,11 @@ async function applyPunishment() {
   }
 
   // Envia DM de moderação com o motivo
-  const key = ck(CU.uid, targetUid);
-  const mid = Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
-  await DB.ref('messages/' + key + '/' + mid).set({
-    id: mid, from: CU.uid,
-    text: '⚠️ [Decisão da Moderação]\n' + finalMsg + (type === 'ban'
+  await ChatSvc.sendDm(DB, CU, targetUid,
+    ('⚠️ [Decisão da Moderação]\n' + finalMsg + (type === 'ban'
       ? '\n\nSua conta foi banida permanentemente.'
-      : '\n\nSua conta foi suspensa temporariamente.'),
-    ts: Date.now(), read: false
-  });
+      : '\n\nSua conta foi suspensa temporariamente.')).slice(0, LIMITS.messageText),
+    { countsForBadge: false }).catch(()=>{});
 
   if (usersCache[targetUid]) {
     usersCache[targetUid].status = type === 'ban'
@@ -3995,6 +3832,13 @@ async function removeAllowedDomain(index) {
 // MODULE: HORÁRIOS POR TURMA
 // ══════════════════════════════════════════════════════════════
 let _scheduleImgFile = null;
+function clearScheduleImage(){
+  _scheduleImgFile = null;
+  const prev = document.getElementById('sch-img-preview'); if (prev) prev.innerHTML = '';
+  const inp = document.getElementById('sch-img-input'); if (inp) inp.value = '';
+}
+/** Botão "Sair da conta" da tela de ban/suspensão. */
+function doBanLogout(){ try { AUTH && AUTH.signOut(); } catch (_) {} location.reload(); }
 
 async function renderSchedules() {
   const isAdmin    = CU && CU.role === 'admin';
@@ -4030,7 +3874,7 @@ async function renderSchedules() {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-s" onclick="saveSchedule()">💾 Salvar Horário</button>
-          <button class="btn btn-o btn-s" onclick="_scheduleImgFile=null;document.getElementById('sch-img-preview').innerHTML='';if(document.getElementById('sch-img-input'))document.getElementById('sch-img-input').value=''">✕ Limpar imagem</button>
+          <button class="btn btn-o btn-s" onclick="clearScheduleImage()">✕ Limpar imagem</button>
         </div>
       </div>`;
   }
@@ -4055,7 +3899,7 @@ async function renderSchedules() {
       ? '<button class="btn btn-o btn-s" style="font-size:11px;padding:4px 10px" onclick="downloadSchedule(this)" data-url="' + escH(s.imageUrl) + '" data-nome="' + turma + '">⬇️ Baixar</button>'
       : '';
     const delBtn = isAdmin
-      ? '<button class="btn-r" style="font-size:11px;padding:4px 9px" onclick="deleteSchedule(\'' + key + '\',\'' + turma + '\')">🗑 Remover</button>'
+      ? '<button class="btn-r" style="font-size:11px;padding:4px 9px" onclick="deleteSchedule(' + escJs(key) + ',' + escJs(turma) + ')">🗑 Remover</button>'
       : '';
     const imgHTML = s.imageUrl
       ? '<img src="' + escH(s.imageUrl) + '" style="width:100%;border-radius:8px;margin-bottom:8px;display:block" loading="lazy" alt="Horário ' + turma + '">'
@@ -4340,7 +4184,7 @@ function buildLabCard(l, usos, sessoesMap, fila, isAdmin) {
   const now    = Date.now();
 
   const imgHTML  = l.imageUrl ? '<img src="' + escH(l.imageUrl) + '" style="width:100%;border-radius:8px;margin-bottom:10px;display:block;max-height:180px;object-fit:cover" loading="lazy" alt="' + nome + '">' : '';
-  const delBtn   = isAdmin ? '<button class="btn-r" style="font-size:11px;padding:3px 8px" onclick="deleteLab(\'' + escH(key) + '\',\'' + nome + '\')">🗑</button>' : '';
+  const delBtn   = isAdmin ? '<button class="btn-r" style="font-size:11px;padding:3px 8px" onclick="deleteLab(' + escJs(key) + ',' + escJs(l.nome || l._key) + ')">🗑</button>' : '';
   const localHTML = l.local ? '<div class="info-row">📍 <span>' + escH(l.local) + '</span></div>' : '';
   const capHTML   = l.capacidade ? '<div class="info-row">👥 <span>Capacidade: <strong>' + escH(String(l.capacidade)) + '</strong></span></div>' : '';
   const descHTML  = l.desc ? '<div style="font-size:12px;color:var(--t2);margin-top:6px;line-height:1.5">' + escH(l.desc) + '</div>' : '';
@@ -4369,16 +4213,16 @@ function buildLabCard(l, usos, sessoesMap, fila, isAdmin) {
       + '<div style="text-align:right;font-size:10px;color:var(--t3);margin-bottom:4px">⏱️ <span id="lab-cdw-' + key + '">' + fmtCountdown(remaining) + '</span> restante</div>';
 
     if (euSouODono) {
-      actionBtn = '<button class="btn btn-s" style="width:100%;margin-top:8px" onclick="openLabTimerModal(\'' + key + '\',\'' + nome + '\',null)">⏱️ Ver meu timer</button>';
+      actionBtn = '<button class="btn btn-s" style="width:100%;margin-top:8px" onclick="openLabTimerModal(\'' + key + '\',' + escJs(l.nome || l._key) + ',null)">⏱️ Ver meu timer</button>';
     } else if (euNaFila >= 0) {
-      actionBtn = '<button class="btn btn-o btn-s" style="width:100%;margin-top:8px;font-size:12px" onclick="openFilaModal(\'' + key + '\',\'' + nome + '\')">👁️ Ver fila (posição ' + (euNaFila + 1) + ')</button>';
+      actionBtn = '<button class="btn btn-o btn-s" style="width:100%;margin-top:8px;font-size:12px" onclick="openFilaModal(\'' + key + '\',' + escJs(l.nome || l._key) + ')">👁️ Ver fila (posição ' + (euNaFila + 1) + ')</button>';
     } else {
-      actionBtn = '<button class="btn btn-o btn-s" style="width:100%;margin-top:8px;font-size:12px" onclick="entrarNaFila(\'' + key + '\',\'' + nome + '\')">⏳ Entrar na fila</button>';
+      actionBtn = '<button class="btn btn-o btn-s" style="width:100%;margin-top:8px;font-size:12px" onclick="entrarNaFila(\'' + key + '\',' + escJs(l.nome || l._key) + ')">⏳ Entrar na fila</button>';
     }
   } else {
     const lastUso = usos[0];
     statusHTML = '<div class="lab-status-bar livre"><div class="lab-status-dot"></div><div style="flex:1">🟢 <strong>Disponível</strong>' + (lastUso ? ' · último uso ' + ta(lastUso.ts) : '') + '</div></div>';
-    actionBtn  = '<button class="btn btn-s" style="width:100%;margin-top:8px;font-size:12px" onclick="openRegUsoForLab(\'' + key + '\',\'' + nome + '\')">📝 Registrar meu uso</button>';
+    actionBtn  = '<button class="btn btn-s" style="width:100%;margin-top:8px;font-size:12px" onclick="openRegUsoForLab(\'' + key + '\',' + escJs(l.nome || l._key) + ')">📝 Registrar meu uso</button>';
   }
 
   let usosHTML = '';
@@ -4390,10 +4234,10 @@ function buildLabCard(l, usos, sessoesMap, fila, isAdmin) {
             + '<div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escH(u.userName || 'Usuário') + '</div>'
             + '<div style="font-size:11px;color:var(--t3)">' + escH(u.descricao || '') + (u.turma ? ' · ' + escH(u.turma) : '') + '</div></div>'
             + '<div style="font-size:10px;color:var(--t3);white-space:nowrap;flex-shrink:0">' + ta(u.ts) + '</div>'
-            + (isAdmin ? '<button style="background:none;border:none;cursor:pointer;color:var(--r);font-size:12px;padding:0 2px;flex-shrink:0" onclick="deleteLabUso(\'' + escH(key) + '\',\'' + escH(u._key) + '\')">✕</button>' : '')
+            + (isAdmin ? '<button style="background:none;border:none;cursor:pointer;color:var(--r);font-size:12px;padding:0 2px;flex-shrink:0" onclick="deleteLabUso(' + escJs(key) + ',' + escJs(u._key) + ')">✕</button>' : '')
             + '</div>';
         }).join('')
-      + (usos.length > 3 ? '<button class="btn btn-o btn-s" style="width:100%;margin-top:6px;font-size:11px" onclick="openAllUsos(\'' + escH(key) + '\',\'' + nome + '\')">Ver todos (' + usos.length + ')</button>' : '')
+      + (usos.length > 3 ? '<button class="btn btn-o btn-s" style="width:100%;margin-top:6px;font-size:11px" onclick="openAllUsos(' + escJs(key) + ',' + escJs(l.nome || l._key) + ')">Ver todos (' + usos.length + ')</button>' : '')
       + '</div>';
   }
 
@@ -4488,7 +4332,7 @@ async function saveLabUso() {
 async function _notificarFila(labKey, labNome, fim) {
   try {
     const filaSnap = await dbGet('lab_fila/' + labKey);
-    filaSnap.forEach(f => { const item = f.val(); if (!item || !item.uid) return; const nKey = DB.ref('notifications/' + item.uid).push().key; DB.ref('notifications/' + item.uid + '/' + nKey).set({ type: 'lab_fila', labKey, labNome, msg: '🔬 ' + labNome + ' foi ocupado. Saída prevista: ' + fmtHora(fim), ts: Date.now(), read: false }); });
+    filaSnap.forEach(f => { const item = f.val(); if (!item || !item.uid) return; NotifSvc.sendLabNotification(DB, item.uid, { type: 'lab_fila', labKey, labNome, msg: '🔬 ' + labNome + ' foi ocupado. Saída prevista: ' + fmtHora(fim) }); });
   } catch(_) {}
 }
 
@@ -4626,10 +4470,9 @@ async function _avancarFila(labKey) {
     fila.sort((a, b) => (a.ts || 0) - (b.ts || 0));
     if (!fila.length) return;
     const proximo = fila[0];
-    const nKey = DB.ref('notifications/' + proximo.uid).push().key;
     const labNomeSnap = await dbGet('labs/' + labKey);
     const labNome = labNomeSnap.val()?.nome || labKey;
-    await DB.ref('notifications/' + proximo.uid + '/' + nKey).set({ type: 'lab_fila_vez', labKey, labNome, msg: '🔔 É sua vez! ' + labNome + ' está livre agora.', ts: Date.now(), read: false });
+    await NotifSvc.sendLabNotification(DB, proximo.uid, { type: 'lab_fila_vez', labKey, labNome, msg: '🔔 É sua vez! ' + labNome + ' está livre agora.' });
     await DB.ref('lab_fila/' + labKey + '/' + proximo._key).remove();
   } catch(_) {}
 }
@@ -4662,7 +4505,7 @@ async function openAllUsos(labKey, labNome) {
             + (u.duracao ? '<div style="font-size:11px;color:var(--t3)">⏱️ ' + u.duracao + ' min</div>' : '')
             + '<div style="font-size:10px;color:var(--t3);margin-top:2px">' + new Date(u.ts).toLocaleString('pt-BR') + '</div>'
             + '</div>'
-            + (isAdmin ? '<button style="background:none;border:none;cursor:pointer;color:var(--r);font-size:14px;padding:0 4px;flex-shrink:0" onclick="deleteLabUso(\'' + escH(labKey) + '\',\'' + escH(u._key) + '\');closeModal(\'all-usos-modal\')">🗑</button>' : '')
+            + (isAdmin ? '<button style="background:none;border:none;cursor:pointer;color:var(--r);font-size:14px;padding:0 4px;flex-shrink:0" onclick="deleteLabUso(' + escJs(labKey) + ',' + escJs(u._key) + ');closeModal(\'all-usos-modal\')">🗑</button>' : '')
             + '</div>';
         }).join('')
       : '<div class="es"><div class="ei">📋</div><div class="et">Nenhum registro ainda</div></div>';
@@ -4761,18 +4604,13 @@ async function submitPostReport() {
     sh('report-post-err'); return;
   }
   if (!_reportPostId) { closeModal('report-post-modal'); return; }
-  const rid = Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
   try {
-    await DB.ref('reports/posts/' + rid).set({
-      id: rid, postId: _reportPostId, targetUid: _reportPostUid,
-      reportedBy: CU.uid, reporterHandle: CU.handle,
-      reason, detail, ts: Date.now(), status: 'pending'
-    });
+    await ModSvc.reportPost(DB, CU, { id: _reportPostId, uid: _reportPostUid }, reason, detail);
     closeModal('report-post-modal');
     _reportPostId = null; _reportPostUid = null;
     toast('🚩 Post denunciado. Obrigado!');
   } catch(e) {
-    errEl.textContent = 'Erro ao enviar denúncia: ' + (e.message || 'Verifique as regras do Firebase.');
+    errEl.textContent = e.name === 'DuplicateReportError' ? e.message : 'Erro ao enviar denúncia: ' + friendlyError(e, e.message);
     sh('report-post-err');
   }
 }
@@ -4830,3 +4668,284 @@ document.addEventListener('click', function (e) {
     }
   }, 0);
 });
+
+// <window-exports>
+// GERADO por scripts/window-exports.mjs — não edite à mão.
+// Expõe as funções usadas por handlers inline (onclick="...") do HTML, já que app.js é ES Module.
+Object.assign(window, {
+  _applyCarousel,
+  _avancarFila,
+  _checkMinhasSessoes,
+  _clearPendingReg,
+  _createProfileFromPending,
+  _forceHideBar,
+  _handleStatus,
+  _loadPendingReg,
+  _notificarFila,
+  _openGoogleProfileModal,
+  _savePendingReg,
+  _startCardTimers,
+  _subscribeFilaNoTimer,
+  addAllowedDomain,
+  addBlockedWord,
+  addC,
+  addCampus,
+  addCourse,
+  addCourseToGroup,
+  addGroupMember,
+  addMemberToExistingGroup,
+  addSubject,
+  adminDeleteAllMessages,
+  adminDeleteNonAdminUsers,
+  adminDeleteUser,
+  applyBannerCrop,
+  applyPunishment,
+  applyResumoFilter,
+  applyRolePermissions,
+  applySteamBg,
+  applyTheme,
+  approvePost,
+  attachDmListener,
+  blockUser,
+  buildLabCard,
+  buildProfileCardHTML,
+  buildResumoCardHTML,
+  carouselGoTo,
+  carouselHTML,
+  carouselNext,
+  carouselPrev,
+  checkAndAwardBadges,
+  checkContentFilter,
+  checkEmail,
+  checkHandle,
+  checkHandleEdit,
+  checkHandleGoogle,
+  checkSession,
+  clearGroupPhoto,
+  clearHashtagFilter,
+  clearOgPreview,
+  clearScheduleImage,
+  closeBannerCropModal,
+  closeChat,
+  closeGroupChat,
+  closeGroupDetail,
+  closeModal,
+  closeNotifPanel,
+  closeOtherProfile,
+  confirmAdminRoleChange,
+  confirmDeleteAccount,
+  createGroup,
+  dbGet,
+  delComment,
+  delNotice,
+  delPost,
+  deleteLab,
+  deleteLabUso,
+  deleteResumo,
+  deleteSchedule,
+  deleteUserAccount,
+  detectLinkInText,
+  doBanLogout,
+  doGoogleLogin,
+  doLike,
+  doLogin,
+  doLogout,
+  doNotice,
+  doPost,
+  doReg,
+  doResetStep,
+  doVerify,
+  downloadPostImage,
+  downloadSchedule,
+  entrarNaFila,
+  fetchOgData,
+  filterAdminUsers,
+  filterByPeriod,
+  fmtCountdown,
+  fmtHora,
+  focC,
+  focReply,
+  getActiveSessao,
+  getBadgeDefs,
+  getMinhaSessao,
+  getPhoto,
+  getRoleBadgeHTML,
+  getSubjectIcon,
+  go,
+  gv,
+  handleDmKeydown,
+  handleDmTyping,
+  handleNotifClick,
+  handleResumoImg,
+  handleRolePermissions,
+  handleUpvote,
+  hi,
+  ignoreReport,
+  imgUp,
+  ini,
+  initFB,
+  isBlocked,
+  isEmailDomainAllowed,
+  isFollowing,
+  isInstitutionalEmail,
+  leaveGroup,
+  loadAllowedDomains,
+  loadConfig,
+  loadNotifList,
+  loadScript,
+  loadUserSettings,
+  loadUsersCache,
+  loadingDone,
+  loadingStart,
+  markAllNotifsRead,
+  notifIcon,
+  onBannerFitChange,
+  onGoogleRoleChange,
+  onNewRoleChange,
+  onPunishTypeChange,
+  onRoleChange,
+  opSetTab,
+  openAdminRoleModal,
+  openAllUsos,
+  openBannerCropModal,
+  openChat,
+  openEditComment,
+  openEditPost,
+  openFilaModal,
+  openGroupChat,
+  openGroupDetail,
+  openLabTimerModal,
+  openModal,
+  openNotifPanel,
+  openOtherProfile,
+  openProfileByHandle,
+  openPunishFromAdmin,
+  openPunishModal,
+  openRegUsoForLab,
+  openRegUsoModal,
+  openReportPost,
+  openReportUser,
+  openRoleChangeModal,
+  openUChat,
+  populateCampusSelects,
+  populateCourseSelects,
+  populateEditForm,
+  populateEditGroupModal,
+  populateRegUsoModal,
+  postHTML,
+  previewEditGroupPhoto,
+  previewGroupPhoto,
+  previewLabImg,
+  previewProfileBanner,
+  previewProfilePhoto,
+  previewScheduleImg,
+  processPostText,
+  publishResumo,
+  rejectPost,
+  removeAllowedDomain,
+  removeBlockedWord,
+  removeCampus,
+  removeCourse,
+  removeGroupMember,
+  removeMemberFromGroup,
+  removePostImage,
+  removeProfileBanner,
+  removeResumoImg,
+  removeSubject,
+  removeTimeout,
+  renderAdminCfgAllowedDomains,
+  renderAdminCfgBadges,
+  renderAdminCfgBlockedWords,
+  renderAdminCfgCampuses,
+  renderAdminCfgCourses,
+  renderAdminCfgSubjects,
+  renderAdminConfig,
+  renderAdminDb,
+  renderAdminDbContent,
+  renderAdminUsers,
+  renderBadgesForUser,
+  renderBannedUsers,
+  renderBookmarks,
+  renderChatList,
+  renderExplore,
+  renderFeed,
+  renderGroupsList,
+  renderLabs,
+  renderModeration,
+  renderModerationPosts,
+  renderNotices,
+  renderNotifList,
+  renderOgPreview,
+  renderPostImagePreview,
+  renderProfile,
+  renderResumos,
+  renderSchedules,
+  renderSelectedMembers,
+  renderUserReports,
+  requireAdmin,
+  resendCode,
+  sairDaFila,
+  sairDoLab,
+  saveBadges,
+  saveBlockedWords,
+  saveCampuses,
+  saveConfigSection,
+  saveCourses,
+  saveEditComment,
+  saveEditPost,
+  saveGoogleProfile,
+  saveGroupEdit,
+  saveLab,
+  saveLabUso,
+  saveProfile,
+  saveRoleChange,
+  saveSchedule,
+  saveSetting,
+  saveSubjects,
+  searchAddGroupMember,
+  searchByHashtag,
+  searchGroupMember,
+  selectSubject,
+  sendNotification,
+  sendWarnToUser,
+  setAdminCfgSection,
+  setAdminRoleFilter,
+  setAdminTab,
+  setChatTab,
+  setExploreFilter,
+  setFeedTab,
+  setModTab,
+  setOnlineStatus,
+  setPeriodFilter,
+  setProfileTab,
+  setResumoFilter,
+  sh,
+  showBanScreen,
+  showResetPwd,
+  showVerifyScreen,
+  skelCards,
+  snapshotToArray,
+  snapshotToArrayDesc,
+  sndGroupMsg,
+  sndMsg,
+  srch,
+  stab,
+  startApp,
+  startNotifListener,
+  startResumoFeedListener,
+  startUnreadBadgeListener,
+  submitPostReport,
+  submitUserReport,
+  ta,
+  toast,
+  togTheme,
+  toggleBookmark,
+  toggleFollow,
+  toggleResumoLike,
+  unbanUser,
+  unblockUser,
+  updAv,
+  updateChatStatus,
+  uploadToCloudinary,
+});
+// </window-exports>

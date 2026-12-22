@@ -27,7 +27,7 @@
     <div style="font-family:'Syne',sans-serif;font-size:22px;font-weight:800;margin-bottom:8px" id="ban-title">Conta Suspensa</div>
     <div style="color:var(--t2);font-size:14px;line-height:1.7;margin-bottom:20px" id="ban-msg">Sua conta foi suspensa temporariamente.</div>
     <div style="background:var(--s2);border:1px solid var(--bd);border-radius:var(--rs);padding:14px;margin-bottom:20px;font-size:13px;color:var(--t3)" id="ban-detail"></div>
-    <button class="btn btn-o" onclick="AUTH&&AUTH.signOut();location.reload()">Sair da conta</button>
+    <button class="btn btn-o" onclick="doBanLogout()">Sair da conta</button>
   </div>
 </div>
 
@@ -114,7 +114,6 @@
         <select class="fi" id="rrole" onchange="onRoleChange()">
           <option value="aluno">Aluno (Discente)</option>
           <option value="professor">Professor (Docente)</option>
-          <option value="admin">Admin (Moderador)</option>
         </select>
       </div>
       <div class="role-code-box" id="role-code-box">
@@ -450,7 +449,6 @@
       <select class="fi" id="rc-new-role" onchange="onNewRoleChange()">
         <option value="aluno">👤 Aluno (Discente)</option>
         <option value="professor">🎓 Professor (Docente)</option>
-        <option value="admin">🛡️ Admin (Moderador)</option>
       </select>
     </div>
     <div class="fg"><label class="fl">Senha atual</label><input class="fi" type="password" id="rc-password" placeholder="Confirme sua senha atual"></div>
@@ -940,7 +938,6 @@
       <select class="fi" id="g-role" onchange="onGoogleRoleChange()">
         <option value="aluno">Aluno (Discente)</option>
         <option value="professor">Professor (Docente)</option>
-        <option value="admin">Admin (Moderador)</option>
       </select>
     </div>
     <div class="role-code-box" id="g-role-code-box" style="display:none">
@@ -954,6 +951,6 @@
 
 <div class="toast" id="toast"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"></script>
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

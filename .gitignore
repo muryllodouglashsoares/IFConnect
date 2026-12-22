@@ -1,0 +1,8 @@
+node_modules/
+*.log
+.firebase/
+firebase-debug.log
+# NUNCA versionar chaves privadas do Admin SDK
+serviceAccount*.json
+*-adminsdk-*.json
+migration-backup-*.json

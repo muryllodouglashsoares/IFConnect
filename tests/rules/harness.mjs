@@ -139,11 +139,15 @@ async function simulatorEnv(rulesObj, seed) {
 }
 
 // ───────────── Motor: Emulator ─────────────
+// Um só ambiente vivo por processo: cada um mantém conexões abertas que impedem o Node de encerrar.
+let activeTestEnv;
+
 async function emulatorEnv(rulesObj, seed) {
   const { initializeTestEnvironment } = await import('@firebase/rules-unit-testing');
   const hostPort = (process.env.FIREBASE_DATABASE_EMULATOR_HOST || '127.0.0.1:9000').split(':');
   const projectId = 'demo-ifconnect';
-  const testEnv = await initializeTestEnvironment({
+  await activeTestEnv?.cleanup();
+  const testEnv = activeTestEnv = await initializeTestEnvironment({
     projectId,
     database: {
       host: hostPort[0], port: Number(hostPort[1]),

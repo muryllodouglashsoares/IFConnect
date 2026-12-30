@@ -546,7 +546,11 @@ const rules = {
           ` (!${HAS_PROFILE} && ($conv.beginsWith(auth.uid + '_') || $conv.endsWith('_' + auth.uid))))`,
       '$mid': {
         '.write':
-          `${AUTHED} && !data.exists() && newData.exists() && ($conv.beginsWith(auth.uid + '_') || $conv.endsWith('_' + auth.uid))` +
+          `${AUTHED} && !data.exists() && newData.exists()` +
+          // a chave tem de ser exatamente uid_outro ou outro_uid, com "outro" não vazio. No Firebase,
+          // replace() troca TODAS as ocorrências e child('') aponta para o próprio nó (sempre existe).
+          ` && $conv.replace(auth.uid, '').replace('_', '').length > 0` +
+          ` && ($conv === auth.uid + '_' + $conv.replace(auth.uid, '').replace('_', '') || $conv === $conv.replace(auth.uid, '').replace('_', '') + '_' + auth.uid)` +
           ` && (${ADMIN} || ${NOT_RESTRICTED})` +
           ` && root.child('users').child($conv.replace(auth.uid, '').replace('_', '')).exists()` +
           ` && (${ADMIN} || !root.child('userPrivate').child($conv.replace(auth.uid, '').replace('_', '')).child('blocked').child(auth.uid).exists())` +

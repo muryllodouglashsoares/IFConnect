@@ -166,7 +166,7 @@ async function emulatorEnv(rulesObj, seed) {
   const wrap = (id) => {
     const db = ctxOf(id).database();
     return {
-      async get(path) { try { return (await db.ref(path).once('value')).val(); } catch (e) { rethrow(e); } },
+      async get(path) { try { return (await db.ref(path || undefined).once('value')).val(); } catch (e) { rethrow(e); } },
       async set(path, value) { try { await db.ref(path).set(value); return true; } catch (e) { rethrow(e); } },
       async update(map) { try { await db.ref().update(map); return true; } catch (e) { rethrow(e); } },
       async remove(path) { try { await db.ref(path).remove(); return true; } catch (e) { rethrow(e); } },

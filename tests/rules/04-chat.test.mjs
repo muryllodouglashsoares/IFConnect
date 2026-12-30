@@ -42,6 +42,8 @@ describe(`Chat [${ENGINE}]`, () => {
     it('NÃO é possível criar conversa com chave de terceiros nem consigo mesmo', async () => {
       await assertDenied(env.as(ID.prof).set(`messages/${convKey('alunoA', 'alunoB')}/y1`, mkMsg('prof1', 'y1')));
       await assertDenied(env.as(ID.alunoA).set(`messages/alunoA_alunoA/y1`, mkMsg('alunoA', 'y1')));
+      await assertDenied(env.as(ID.alunoA).set(`messages/alunoA_/y1`, mkMsg('alunoA', 'y1')));
+      await assertDenied(env.as(ID.alunoA).set(`messages/alunoA_alunoAalunoB/y1`, mkMsg('alunoA', 'y1')));
       await assertDenied(env.as(ID.alunoA).set(`messages/${convKey('alunoA', 'fantasma')}/y1`, mkMsg('alunoA', 'y1')));
     });
     it('NÃO é possível editar o texto de mensagem (própria ou de terceiros)', async () => {
